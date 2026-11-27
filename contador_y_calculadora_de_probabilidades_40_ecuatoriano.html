@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contador & Probabilidades - 40 Ecuatoriano</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #071913;
+      background-image: radial-gradient(circle at 50% 0%, #0f3629 0%, #071913 75%);
+      color: #f3f4f6;
+      min-height: 100vh;
+    }
+    /* Animación suave para barras de probabilidad */
+    .prob-bar {
+      transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.3s ease;
+    }
+    /* Estilo sutil de tapete de cartas */
+    .card-tile {
+      transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card-tile:hover {
+      transform: translateY(-2px);
+    }
+    /* Ocultar scrollbar horizontal en móviles manteniendo scroll */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-emerald-500 selection:text-white pb-12">
+
+  <!-- Barra Superior / Header -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-[#071913]/85 border-b border-emerald-800/50 shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-md border border-emerald-400/30 font-extrabold text-white text-lg">
+          40
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">
+            Calculadora & Memoria de 40
+          </h1>
+          <p class="text-xs text-emerald-300/80 hidden sm:block">
+            Conteo hipergeométrico en tiempo real y entrenamiento nemotécnico
+          </p>
+        </div>
+      </div>
+
+      <!-- Controles globales de partida -->
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="./entrenador_40_ecuatoriano.html"
+          title="Abrir el entrenador con mesa, ritmo controlable y explicaciones"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/50 transition flex items-center gap-1.5 cursor-pointer">
+          <span>🎯</span>
+          <span>Entrenador</span>
+        </a>
+
+        <button id="toggleMnemonicBtn" onclick="toggleMnemonics()"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-950/90 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 transition flex items-center gap-1.5 cursor-pointer">
+          <span id="mnemonicEyeIcon">👁️</span>
+          <span id="mnemonicBtnText">Ocultar Imágenes</span>
+        </button>
+
+        <button onclick="nextHandDeal()"
+          title="Prepara la fase 2 sin borrar tu mano ni cambiar el universo desconocido; ajusta manualmente el rival siguiente"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 transition flex items-center gap-1.5 cursor-pointer">
+          <span>🔄</span>
+          <span>2do Reparto</span>
+        </button>
+
+        <button onclick="resetAll()"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 transition flex items-center gap-1.5 cursor-pointer">
+          <span>🗑️</span>
+          <span>Nueva Ronda</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 pt-5 space-y-6">
+
+    <!-- Notificación Toast no intrusiva -->
+    <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 bg-emerald-900 border border-emerald-500/50 text-white px-4 py-3 rounded-xl shadow-2xl text-sm font-medium flex items-center gap-2 transition-all">
+      <span id="toastIcon">✅</span>
+      <span id="toastMsg">Acción completada</span>
+    </div>
+
+    <!-- Panel de Configuración de Mesa y Estadísticas Rápidas -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Controles de Contexto -->
+      <div class="lg:col-span-7 bg-emerald-950/60 border border-emerald-800/50 rounded-2xl p-4 shadow-xl flex flex-col justify-between gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="text-[11px] uppercase tracking-wider font-bold text-emerald-400">Configuración de Mesa</span>
+            <h2 class="text-sm font-semibold text-gray-200">Parámetros para cálculo de posesión de copia igual</h2>
+          </div>
+
+          <!-- Selector de Modalidad -->
+          <div class="inline-flex rounded-xl bg-[#05120e] p-1 border border-emerald-800/60">
+            <button id="mode4Btn" onclick="setGameMode(4)"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-emerald-600 text-white shadow">
+              2 vs 2 (4 Jug.)
+            </button>
+            <button id="mode2Btn" onclick="setGameMode(2)"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer text-gray-400 hover:text-white">
+              1 vs 1 (2 Jug.)
+            </button>
+          </div>
+        </div>
+
+        <!-- Sliders / Selectores de Cartas en mano del rival siguiente y fase -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <!-- Cartas del rival siguiente -->
+          <div class="bg-[#05120e]/80 border border-emerald-800/40 rounded-xl p-3">
+            <div class="flex justify-between items-center mb-1.5">
+              <label for="nextOppCardsRange" class="text-xs font-medium text-gray-300">
+                Cartas consideradas del <strong class="text-emerald-300">rival siguiente</strong>:
+              </label>
+              <span id="nextOppCardsBadge" class="px-2 py-0.5 rounded-md bg-emerald-600/30 text-emerald-300 font-extrabold text-xs border border-emerald-500/30">
+                5 cartas
+              </span>
+            </div>
+            <input id="nextOppCardsRange" type="range" min="1" max="5" value="5" oninput="updateNextOppCards(this.value)"
+              class="w-full accent-emerald-500 cursor-pointer h-2 bg-emerald-950 rounded-lg" />
+            <div class="flex justify-between text-[10px] text-gray-500 mt-1 px-0.5">
+              <span>1 (mín.)</span>
+              <span>2</span>
+              <span>3</span>
+              <span>4</span>
+              <span>5 (tope del contador)</span>
+            </div>
+          </div>
+
+          <!-- Selector de Fase del Mazo -->
+          <div class="bg-[#05120e]/80 border border-emerald-800/40 rounded-xl p-3 flex flex-col justify-between">
+            <div class="flex justify-between items-center mb-1.5">
+              <span class="text-xs font-medium text-gray-300">Fase de la ronda:</span>
+              <span id="phaseSuggestion" class="text-[11px] font-semibold text-amber-300">1ra Mano (fase manual)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="phase1Btn" onclick="setHandPhase(1)" title="Transición manual: el fin del reparto depende de reglas pendientes de validación."
+                class="py-1.5 px-2 rounded-lg text-xs font-bold border transition cursor-pointer bg-emerald-600/25 border-emerald-500 text-emerald-200">
+                1ra Mano
+              </button>
+              <button id="phase2Btn" onclick="setHandPhase(2)" title="Transición manual: el fin del reparto depende de reglas pendientes de validación."
+                class="py-1.5 px-2 rounded-lg text-xs font-bold border transition cursor-pointer bg-transparent border-emerald-800/60 text-gray-400 hover:text-gray-200">
+                2da Mano
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Métricas en Vivo del Mazo -->
+      <div class="lg:col-span-5 grid grid-cols-3 gap-3">
+        <div class="bg-emerald-950/60 border border-emerald-800/50 rounded-2xl p-4 flex flex-col justify-between shadow-xl">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Localizadas</span>
+          <div class="my-1">
+            <span id="totalAccountedEl" class="text-2xl sm:text-3xl font-extrabold text-white">0</span>
+            <span class="text-sm font-semibold text-gray-400">/ 40</span>
+          </div>
+          <p class="text-[11px] text-gray-400 leading-tight">Vistas en mesa + tu mano</p>
+        </div>
+
+        <div class="bg-emerald-950/60 border border-emerald-800/50 rounded-2xl p-4 flex flex-col justify-between shadow-xl">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Desconocidas</span>
+          <div class="my-1">
+            <span id="totalUnseenEl" class="text-2xl sm:text-3xl font-extrabold text-amber-300">40</span>
+            <span class="text-sm font-semibold text-gray-400">cartas</span>
+          </div>
+          <p class="text-[11px] text-gray-400 leading-tight">En manos rivales o mazo</p>
+        </div>
+
+        <div class="bg-emerald-950/60 border border-emerald-800/50 rounded-2xl p-4 flex flex-col justify-between shadow-xl">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Sin copias ocultas</span>
+          <div class="my-1">
+            <span id="deadRanksCountEl" class="text-2xl sm:text-3xl font-extrabold text-sky-300">0</span>
+            <span class="text-sm font-semibold text-gray-400">/ 10</span>
+          </div>
+          <p class="text-[11px] text-gray-400 leading-tight">Valores con 4/4 localizadas</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Asistente de "Mi Mano Actual" (Recomendador de jugada) -->
+    <section class="bg-gradient-to-r from-emerald-950/90 via-[#0b291f] to-emerald-950/90 border border-emerald-700/60 rounded-2xl p-4 sm:p-5 shadow-2xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase tracking-wider border border-emerald-500/30">
+              Asistente de Jugada
+            </span>
+            <span id="myHandCounterBadge" class="text-xs font-bold text-gray-300">
+              0 / 5 cartas en tu mano
+            </span>
+          </div>
+          <h2 class="text-base sm:text-lg font-bold text-white mt-1">
+            ¿Qué carta tiene menor riesgo de copia igual?
+          </h2>
+          <p class="text-xs text-gray-300">
+            Marca tus cartas con <strong class="text-sky-300">+ Mano</strong>. El valor destacado indica la <strong>menor probabilidad de que el rival siguiente posea una copia igual</strong>, bajo el supuesto de distribución uniforme. No evalúa escalera, captura real ni conveniencia estratégica.
+          </p>
+        </div>
+
+        <button onclick="clearMyHandOnly()" title="Acción explícita: las cartas marcadas pasan al pozo desconocido. No se sabe si vuelven al mazo; regla pendiente de validación."
+          class="self-start md:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition cursor-pointer">
+          Vaciar solo mi mano
+        </button>
+      </div>
+
+      <!-- Contenedor dinámico de las cartas en mano -->
+      <div id="myHandAnalysisContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <!-- Se llena dinámicamente con JS -->
+      </div>
+    </section>
+
+    <!-- Leyenda rápida de botones -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-gray-400">
+      <div class="flex flex-wrap items-center gap-4">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+          <span><strong>Vista / Jugada:</strong> Registrada en mesa o como capturada (sin distinguir ubicación exacta)</span>
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>
+          <span><strong>En mi mano:</strong> La tienes tú ahora mismo</span>
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+          <span><strong>Restante:</strong> Disponible en rivales / mazo</span>
+        </span>
+      </div>
+      <span class="text-[11px] text-emerald-300/80 font-medium">
+        Orden de valores mostrado (pendiente de validación): As → 2 → 3 → 4 → 5 → 6 → 7 → J → Q → K
+      </span>
+    </div>
+
+    <!-- Cuadrícula Principal de las 10 Cartas del 40 -->
+    <section id="cardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <!-- Tarjetas generadas dinámicamente por JS -->
+    </section>
+
+    <!-- Guía Rápida de Cálculo y Reglas de Escalera -->
+    <section class="bg-emerald-950/40 border border-emerald-800/40 rounded-2xl p-4 sm:p-5 text-xs text-gray-300 space-y-2">
+      <h3 class="text-sm font-bold text-emerald-300 flex items-center gap-2">
+        <span>🧠</span>
+        <span>¿Cómo interpreta esta calculadora las probabilidades?</span>
+      </h3>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+        <div class="bg-[#05120e]/60 p-3 rounded-xl border border-emerald-900/50">
+          <p class="font-bold text-white mb-1">1. Posesión de copia igual - rival siguiente</p>
+          <p class="text-gray-400 leading-relaxed">
+            Calcula, bajo el supuesto de distribución uniforme de las cartas desconocidas, la probabilidad de que el jugador siguiente tenga al menos una copia igual. No es una probabilidad de caída: no considera la carta superior de la mesa ni las reglas de captura.
+          </p>
+        </div>
+        <div class="bg-[#05120e]/60 p-3 rounded-xl border border-emerald-900/50">
+          <p class="font-bold text-white mb-1">2. Efecto de marcar tus cartas</p>
+          <p class="text-gray-400 leading-relaxed">
+            Al marcar una carta como <strong>"En mi mano"</strong> se excluye del pozo desconocido. Si tienes 2 Reyes y 1 ya fue visto, queda 1 copia desconocida: la probabilidad de copia igual en el rival siguiente es <strong>mayor que 0 %, no 0 %</strong>. El 0 % solo aparece cuando las 4 copias están localizadas.
+          </p>
+        </div>
+        <div class="bg-[#05120e]/60 p-3 rounded-xl border border-emerald-900/50">
+          <p class="font-bold text-white mb-1">3. Ojo con el salto 7 → J</p>
+          <p class="text-gray-400 leading-relaxed">
+            El orden mostrado incluye el salto <strong>7 → J</strong> (no hay 8, 9 ni 10). El efecto de una escalera sobre la captura depende de la carta superior de la mesa y de reglas aún pendientes de validación; esta calculadora no estima esa captura.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Simulador local del 40 -->
+    <section id="simulator" class="bg-emerald-950/50 border border-emerald-700/50 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[11px] font-bold uppercase tracking-wider border border-sky-500/30">
+            Simulador local
+          </span>
+          <h2 class="text-base sm:text-lg font-bold text-white mt-1">Partida contra PC</h2>
+          <p class="text-[11px] text-gray-400">Reglas confirmadas + configuración provisional explícita para los puntos pendientes.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="simModeSoloBtn" onclick="Sim40.setMode('solo')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer">YO vs 3 PC</button>
+          <button id="simModeTeamBtn" onclick="Sim40.setMode('team')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer">YO + COMPA vs 2 PC</button>
+          <button onclick="Sim40.start()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 hover:bg-emerald-600/50 cursor-pointer">▶ Iniciar</button>
+          <button onclick="Sim40.togglePause()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600/20 text-amber-300 border border-amber-500/40 hover:bg-amber-600/30 cursor-pointer">⏸ Pausa</button>
+          <button onclick="Sim40.undo()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 cursor-pointer">↶ Deshacer</button>
+          <button onclick="Sim40.syncCounter()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600/20 text-violet-300 border border-violet-500/40 hover:bg-violet-600/30 cursor-pointer">↻ Contador</button>
+          <button onclick="Sim40.reset()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600/30 cursor-pointer">🗑 Reiniciar</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Estado</span><div id="simStatus" class="font-bold text-white">Sin iniciar</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Modo</span><div id="simMode" class="font-bold text-white">YO vs 3 PC</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Fase / reparto</span><div id="simPhase" class="font-bold text-white">—</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Turno</span><div id="simTurn" class="font-bold text-white">—</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Mazo</span><div id="simDeck" class="font-bold text-white">—</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Integridad</span><div id="simIntegrity" class="font-bold text-emerald-300">40/40</div></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <div class="lg:col-span-3 bg-[#05120e]/70 border border-emerald-900/50 rounded-xl p-3">
+          <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-400 mb-2">Jugadores</p>
+          <div id="simPlayers" class="space-y-1.5 text-xs text-gray-300"></div>
+        </div>
+        <div class="lg:col-span-5 bg-[#05120e]/70 border border-emerald-900/50 rounded-xl p-3">
+          <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-400 mb-2">Mesa</p>
+          <div id="simTable" class="flex flex-wrap gap-1.5 min-h-[3rem]"></div>
+          <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-400 mt-3 mb-2">Capturas</p>
+          <div id="simCaptured" class="space-y-1 text-[11px] text-gray-300"></div>
+        </div>
+        <div class="lg:col-span-4 bg-[#05120e]/70 border border-emerald-900/50 rounded-xl p-3">
+          <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-400 mb-2">Mi mano / turno humano</p>
+          <div id="simHand" class="flex flex-wrap gap-1.5 min-h-[3rem]"></div>
+          <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-400 mt-3 mb-2">Historial</p>
+          <div id="simLog" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-gray-300"></div>
+        </div>
+      </div>
+
+      <div class="bg-[#05120e]/60 border border-amber-900/40 rounded-xl p-3 text-[11px] text-gray-400 leading-relaxed">
+        <strong class="text-amber-300">Configuración provisional (no regla oficial):</strong>
+        <span id="simRulesNote"></span>
+      </div>
+    </section>
+  </main>
+
+  <script src="./sim40-core.js"></script>
+</body>
+</html>
