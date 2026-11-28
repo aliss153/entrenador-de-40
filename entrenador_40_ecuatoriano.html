@@ -9,150 +9,181 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">ENTRENADOR 40</span>
-      <span class="brand-sub">Practica · observa · recuerda</span>
+      <span class="brand-mark">Entrenador de 40</span>
+      <span class="brand-sub">Observa · piensa · juega · aprende</span>
     </div>
     <div class="top-actions">
+      <button id="coachBtn" class="btn ghost small" aria-expanded="true">Coach</button>
       <button id="helpBtn" class="btn ghost small">Cómo se juega</button>
-      <a class="btn ghost small link" href="./contador_y_calculadora_de_probabilidades_40_ecuatoriano.html">Abrir contador</a>
+      <a class="btn ghost small link" href="./contador_y_calculadora_de_probabilidades_40_ecuatoriano.html">Calculadora</a>
     </div>
   </header>
 
-  <section class="toolbar" aria-label="Controles de la partida">
-    <div class="tool-group">
-      <span class="tool-label">Modo</span>
-      <div class="segment" id="modeSegment">
-        <button data-mode="solo" class="on">YO vs 3 PC</button>
-        <button data-mode="team">YO + COMPA</button>
+  <details class="setup" id="setup">
+    <summary><span class="sum-title">Partida</span> <span id="setupSummary" class="sum-text"></span> <span class="sum-hint">cambiar ▾</span></summary>
+    <div class="setup-grid">
+      <div class="tool-group">
+        <span class="tool-label">Experiencia</span>
+        <div class="segment" id="expSeg">
+          <button data-exp="learn" class="on">Aprender</button>
+          <button data-exp="practice">Practicar</button>
+          <button data-exp="real">Partida real</button>
+        </div>
+        <span class="exp-desc" id="expDesc"></span>
+      </div>
+      <div class="tool-group">
+        <span class="tool-label">Modalidad</span>
+        <div class="segment" id="modeSeg">
+          <button data-mode="1v1" class="on">1 vs 1</button>
+          <button data-mode="2v2">2 vs 2</button>
+        </div>
+      </div>
+      <div class="tool-group" id="partnerGroup" hidden>
+        <span class="tool-label">Compañero</span>
+        <div class="segment" id="partnerSeg">
+          <button data-partner="ai" class="on">IA</button>
+          <button data-partner="human">Persona (mismo dispositivo)</button>
+        </div>
+      </div>
+      <div class="tool-group">
+        <span class="tool-label">Nivel de la IA</span>
+        <div class="segment" id="levelSeg">
+          <button data-level="basic">Básico</button>
+          <button data-level="medium" class="on">Medio</button>
+          <button data-level="strong">Fuerte</button>
+        </div>
+      </div>
+      <div class="tool-group buttons">
+        <button id="newBtn" class="btn primary">Nueva partida</button>
+        <label class="check"><input type="checkbox" id="skipAnim" /> Sin animaciones</label>
       </div>
     </div>
-    <div class="tool-group">
-      <button id="startBtn" class="btn primary">Iniciar partida</button>
-      <button id="playPauseBtn" class="btn" disabled>Pausa</button>
-      <button id="stepBtn" class="btn warn" disabled> Avanzar →</button>
-    </div>
-    <div class="tool-group">
-      <span class="tool-label">Ritmo</span>
-      <div class="segment" id="speedSegment">
-        <button data-speed="paused">Pausada</button>
-        <button data-speed="slow">Lenta</button>
-        <button data-speed="normal" class="on">Normal</button>
-        <button data-speed="fast">Rápida</button>
-      </div>
-    </div>
-    <div class="tool-group">
-      <label class="check"><input type="checkbox" id="skipAnim" /> Omitir animaciones</label>
-      <button id="undoBtn" class="btn small" disabled>↶ Deshacer</button>
-      <button id="resetBtn" class="btn danger small" disabled>Reiniciar</button>
-    </div>
-  </section>
+  </details>
 
-  <main class="layout">
-    <section class="board-wrap">
-      <div class="board" id="board">
-        <div class="seat-top" id="seat3"></div>
-        <div class="seat-left" id="seat4"></div>
-        <div class="table-area" id="tableArea">
-          <div class="table-head">
-            <span>Mesa</span>
-            <span id="tableCount">0 cartas</span>
-          </div>
-          <div class="table-cards" id="tableCards"></div>
-          <div class="table-foot">
-            <span id="phaseLabel">Esperando partida</span>
+  <main class="stage">
+    <section class="table-col">
+      <div class="scoreboard" id="scoreboard">
+        <div class="team-score" id="scoreA"></div>
+        <div class="match-info" id="matchInfo"></div>
+        <div class="team-score" id="scoreB"></div>
+      </div>
+
+      <div class="board m1" id="board">
+        <div class="seat seat-top" id="seatTop"></div>
+        <div class="seat seat-left" id="seatLeft"></div>
+        <div class="felt" id="felt">
+          <div class="felt-head">
+            <span>Mesa · <b id="tableCount">0</b></span>
+            <span id="phaseLabel">—</span>
             <span id="deckLabel">Mazo —</span>
           </div>
+          <div class="table-cards" id="tableCards"></div>
+          <div class="felt-foot" id="turnLabel">—</div>
+          <div class="banner" id="banner" aria-live="assertive"></div>
         </div>
-        <div class="seat-right" id="seat2"></div>
-        <div class="seat-bottom" id="seat1"></div>
+        <div class="seat seat-right" id="seatRight"></div>
+        <div class="seat seat-bottom" id="seatBottom"></div>
       </div>
 
-      <section class="explain" id="explain" aria-live="polite">
-        <div class="explain-icon">i</div>
-        <div>
-          <div class="explain-title">Listo para practicar</div>
-          <div class="explain-text">Pulsa <b>Iniciar partida</b>. Verás tus cartas abajo y las jugadas de los PC una por una.</div>
+      <section class="flowbar" id="flowBar" aria-live="polite">
+        <div class="flow-main">
+          <div class="flow-text" id="flowText"></div>
+          <div class="flow-last" id="lastPlay"></div>
+        </div>
+        <div class="flow-controls">
+          <div class="speed">
+            <span class="tool-label">Ritmo de la IA</span>
+            <div class="segment small" id="speedSeg" role="group" aria-label="Ritmo de la IA">
+              <button data-speed="paused" class="on" title="La IA espera tu clic en Avanzar después de cada jugada">Pausado</button>
+              <button data-speed="slow">Lento</button>
+              <button data-speed="normal">Normal</button>
+              <button data-speed="fast">Rápido</button>
+            </div>
+          </div>
+          <button id="advanceBtn" class="btn primary" disabled>Avanzar ▸</button>
+          <button id="undoBtn" class="btn small" disabled>↶ Deshacer</button>
         </div>
       </section>
-    </section>
 
-    <aside class="side">
-      <section class="panel">
-        <div class="panel-head"><h3>Turno</h3><span id="turnPill" class="turn-pill"><span class="dot"></span>—</span></div>
-        <div class="kv"><span>Cartas en tu mano</span><b id="myHandCount">—</b></div>
-        <div class="kv"><span>Cartas capturadas</span><b id="myCaptureCount">—</b></div>
-        <div class="kv"><span>Reparto</span><b id="dealLabel">—</b></div>
-        <div class="kv"><span>Estado</span><b id="gameStatus">Sin iniciar</b></div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <h3>Memoria</h3>
-          <button id="memoryToggle" class="btn ghost small">Ocultar conteo</button>
-        </div>
-        <div class="memory-grid" id="memoryGrid"></div>
-        <p class="note" style="margin:10px 0 0">Solo cartas que tú has podido ver: tu mano, la mesa y las capturas visibles.</p>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head"><h3>Historial</h3><span id="historyCount" class="tool-label">0</span></div>
-        <div class="log-list" id="logList"></div>
-      </section>
-    </aside>
-  </main>
-
-  <section class="hand-dock" id="handDock">
-    <div class="hand-inner">
-      <div>
+      <section class="hand-dock" id="handDock">
+        <ol class="stepper" id="stepper" hidden>
+          <li data-step="1"><b>1</b> Observar</li>
+          <li data-step="2"><b>2</b> Analizar</li>
+          <li data-step="3"><b>3</b> Pensar</li>
+          <li data-step="4"><b>4</b> Jugar</li>
+          <li data-step="5"><b>5</b> Aprender</li>
+        </ol>
         <div class="hand-head">
-          <h2>Mi mano</h2>
-          <span class="hand-status" id="handStatus">Selecciona una carta para ver qué pasaría.</span>
+          <h2 id="handTitle">Mi mano</h2>
+          <span class="hand-status" id="handStatus"></span>
         </div>
         <div class="hand-cards" id="handCards"></div>
+        <div class="actions" id="actionPanel"></div>
+      </section>
+
+      <section class="endcard" id="endCard" hidden></section>
+    </section>
+
+    <aside class="coach" id="coach">
+      <button id="drawerHandle" class="drawer-handle" type="button" aria-expanded="false">
+        <span class="dh-title">Coach</span><span id="drawerBrief" class="dh-brief"></span><span class="dh-arrow">▲</span>
+      </button>
+      <div class="coach-body">
+        <section class="panel" id="panelNow">
+          <div class="panel-head"><h3 id="nowTitle">Coach · ahora</h3></div>
+          <div id="coachNow" class="coach-lines"></div>
+        </section>
+        <section class="panel" id="panelFeedback" hidden>
+          <div class="panel-head"><h3 id="feedbackTitle">Tu última jugada</h3><button id="moreEvalBtn" class="btn ghost small" hidden>Ver análisis</button></div>
+          <div id="coachFeedback" class="coach-lines"></div>
+        </section>
+        <section class="panel">
+          <div class="tabs" role="tablist">
+            <button class="tab on" data-tab="memory" role="tab">Memoria</button>
+            <button class="tab" data-tab="history" role="tab">Historial</button>
+          </div>
+          <div id="tabMemory">
+            <div class="panel-head"><span class="tool-label">Cartas vistas</span><button id="memoryToggle" class="btn ghost small">Ocultar conteo</button></div>
+            <div class="memory-grid" id="memoryGrid"></div>
+            <div id="memoryLines" class="coach-lines memory-lines"></div>
+          </div>
+          <div id="tabHistory" hidden>
+            <div class="panel-head"><span class="tool-label" id="historyCount"></span></div>
+            <div class="log-list" id="logList"></div>
+          </div>
+        </section>
       </div>
-      <div class="hand-side">
-        <div class="hand-analysis" id="cardAnalysis">Selecciona una carta para analizar la jugada.</div>
-        <div class="hand-actions">
-          <button id="clearSelectBtn" class="btn ghost small" disabled>Quitar selección</button>
-          <button id="playBtn" class="btn primary" disabled>Jugar carta</button>
-        </div>
-      </div>
-    </div>
-  </section>
+    </aside>
+  </main>
 
   <div class="overlay" id="handoffOverlay">
     <div class="modal">
       <h2>Turno de <span id="handoffName">MI COMPA</span></h2>
-      <p>Entrega el dispositivo al compañero. Su mano permanece oculta hasta que confirme que está listo.</p>
-      <div class="modal-actions"><button id="revealHandBtn" class="btn primary">Mostrar mi mano</button></div>
-    </div>
-  </div>
-
-  <div class="overlay" id="summaryOverlay">
-    <div class="modal">
-      <h2>Resumen de la sesión</h2>
-      <p id="summaryIntro"></p>
-      <div class="summary-grid" id="summaryGrid"></div>
-      <h3 style="font-size:13px;margin:16px 0 6px">Decisiones y memoria</h3>
-      <div id="summaryDecisions" class="note"></div>
-      <div class="modal-actions"><button id="closeSummaryBtn" class="btn primary">Cerrar</button></div>
+      <p>Entrega el dispositivo. La mano permanece oculta hasta que confirme que está lista.</p>
+      <div class="modal-actions"><button id="revealBtn" class="btn primary">Mostrar mi mano</button></div>
     </div>
   </div>
 
   <div class="overlay" id="helpOverlay">
     <div class="modal">
-      <h2>Cómo usar el entrenador</h2>
-      <p><b>1.</b> Inicia una partida. Recibes cinco cartas; los PC también, pero no ves las suyas.</p>
-      <p><b>2.</b> Selecciona una de tus cartas. El panel derecho explica si hay captura por igualdad o escalera y muestra una estimación de posesión.</p>
-      <p><b>3.</b> Elige el ritmo. En <b>Pausada</b> usa <b>Avanzar →</b> para ver cada acción. Las pausas afectan solo a la presentación, nunca a las reglas.</p>
-      <p><b>4.</b> Observa la explicación bajo la mesa: quién jugó, qué carta, qué capturó y por qué.</p>
-      <p><b>5.</b> Usa <b>Memoria</b> para repasar solo las cartas que has visto. El contador independiente está enlazado arriba.</p>
-      <p class="note">Escalera: A → 2 → … → 7 → J → Q → K, completa y sin saltos. No hay conexión K → A. Puntaje, limpia y victoria siguen sin regla oficial.</p>
+      <h2>Cómo se juega</h2>
+      <p><b>Objetivo:</b> llegar a 40 puntos. Cada jugador recibe 5 cartas por reparto (2 repartos por mano en 2 vs 2, 4 en 1 vs 1). Se juega hacia la derecha.</p>
+      <p><b>Tu turno:</b> elige una carta, mira tus posibilidades (capturar por igualdad o por suma, o no capturar), decide si sigues la escalera y confirma. Nada se juega hasta que confirmas y no hay límite de tiempo.</p>
+      <p><b>Capturar:</b> por <b>igualdad</b> o por <b>suma</b> de exactamente dos cartas numéricas (A vale 1; J, Q y K no suman). Después puedes seguir la <b>escalera</b> A→2→…→7→J→Q→K (opcional). Nunca estás obligado a capturar.</p>
+      <p><b>Puntos:</b> caída +2, limpia +2 (con caída suman +2 en total), ronda +2, castigo +10, cartón al final de la mano. Desde 30 ya no hay cartón. En 38 solo una caída gana.</p>
+      <p><b>Experiencias:</b> <b>Aprender</b> te guía en cinco pasos con ayudas opcionales; <b>Practicar</b> te deja jugar libre y pedir pistas; <b>Partida real</b> casi no te explica nada.</p>
+      <p class="note">Perros del marcador: cada perro visible vale 2 puntos y cada volteado 10.</p>
       <div class="modal-actions"><button id="closeHelpBtn" class="btn primary">Entendido</button></div>
     </div>
   </div>
 
-  <script src="./sim40-core.js"></script>
+  <script src="./prob40.js"></script>
+  <script src="./rules40.js"></script>
+  <script src="./perros40.js"></script>
+  <script src="./game40.js"></script>
+  <script src="./ai40.js"></script>
+  <script src="./coach40.js"></script>
+  <script src="./flow40.js"></script>
   <script src="./entrenador.js"></script>
 </body>
 </html>
