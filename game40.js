@@ -64,6 +64,7 @@
     var mode = opts.mode === '2v2' ? '2v2' : '1v1';
     var seed = opts.seed === undefined ? 20241127 : (opts.seed | 0);
     var undoEnabled = opts.undo !== false;
+    var pauseBetweenHands = !!opts.pauseBetweenHands;
     var undoStack = [];
 
     var S = {
@@ -149,7 +150,7 @@
         S.rondas.push({ hand: S.hand, deal: S.deal, playerId: f.p.id, team: f.p.team, rank: f.r.rank, holdsRemaining: 3, status: 'activa' });
         S.forcedRank[f.p.id] = f.r.rank;
         award(f.p.team, 2, 'ronda',
-          '¡RONDA! ' + f.p.name + ' anuncia ronda de ' + lab(f.r.rank) + ': +2 para ' + teamName(f.p.team) + '. Deberá botar un ' + lab(f.r.rank) + ' en su primer turno.',
+          '¡RONDA! ' + f.p.name + ' anuncia ronda de ' + lab(f.r.rank) + ': +2 para ' + teamName(f.p.team) + '. Deberá jugar un ' + lab(f.r.rank) + ' en su primer turno.',
           { playerId: f.p.id, rank: f.r.rank });
       });
     }
@@ -204,27 +205,63 @@
 
     function endHand() {
       var capt = { A: 0, B: 0 };
-      S.cards.forEach(function (c) { if (c.location === LOC.CAPTURED) capt[teamOf(c.owner)]++; });
+      var cardsByPlayer = {};
+      S.players.forEach(function (p) { cardsByPlayer[p.id] = 0; });
+      S.cards.forEach(function (c) {
+        if (c.location === LOC.CAPTURED) {
+          capt[teamOf(c.owner)]++;
+          cardsByPlayer[c.owner] = (cardsByPlayer[c.owner] || 0) + 1;
+        }
+      });
       var before = { A: S.scores.A, B: S.scores.B };
-      var res = { hand: S.hand, cards: capt, leftover: S.table.length, carton: { A: 0, B: 0 }, scoresBefore: before };
+      var events = { A: { caida: 0, limpia: 0, ronda: 0, castigo: 0 }, B: { caida: 0, limpia: 0, ronda: 0, castigo: 0 } };
+      S.log.forEach(function (e) {
+        if (e.hand !== S.hand || !e.team || e.ignored) return;
+        if (events[e.team] && events[e.team][e.kind] !== undefined) events[e.team][e.kind]++;
+      });
+      var res = {
+        hand: S.hand, cards: capt, cardsByPlayer: cardsByPlayer,
+        leftover: S.table.length, leftoverRanks: S.table.map(function (u) { return cardOf(u).rank; }),
+        carton: { A: 0, B: 0 }, cartonStatus: { A: 'below20', B: 'below20' },
+        events: events, scoresBefore: before,
+        nextDealerId: S.players[(S.dealer + 1) % S.players.length].id
+      };
       log('hand', 'Fin de la mano ' + S.hand + '. Capturas: ' + teamName('A') + ' ' + capt.A + ' · ' + teamName('B') + ' ' + capt.B +
         ' (' + S.table.length + ' carta(s) sobre la mesa no cuentan).');
       ['A', 'B'].forEach(function (t) {
         if (S.phase !== 'playing') return;
         var applies = R.cartonApplies(before[t]);
-        var pts = applies ? R.cartonPoints(capt[t]) : 0;
+        var rawPts = R.cartonPoints(capt[t]);
+        var pts = applies ? rawPts : 0;
         res.carton[t] = pts;
         if (pts > 0) {
-          award(t, pts, 'carton', 'CARTÓN: ' + teamName(t) + ' capturó ' + capt[t] + ' cartas: +' + pts + '.');
+          var ar = award(t, pts, 'carton', 'CARTÓN: ' + teamName(t) + ' capturó ' + capt[t] + ' cartas: +' + pts + '.');
+          res.cartonStatus[t] = ar.ignored ? 'regla38' : 'awarded';
+          if (ar.ignored) res.carton[t] = 0;
         } else if (!applies) {
+          res.cartonStatus[t] = before[t] >= R.GUARD_38 ? 'regla38' : 'cutoff30';
           log('carton', teamName(t) + ' ya tiene ' + before[t] + ' puntos: no genera cartón.', { team: t, points: 0 });
         } else {
+          res.cartonStatus[t] = 'below20';
           log('carton', teamName(t) + ' capturó ' + capt[t] + ' cartas: sin cartón.', { team: t, points: 0 });
         }
       });
       res.scoresAfter = { A: S.scores.A, B: S.scores.B };
       S.handResults.push(res);
-      if (S.phase === 'playing') startHand();
+      if (S.phase === 'playing') {
+        if (pauseBetweenHands) S.phase = 'hand_end';
+        else startHand();
+      }
+    }
+
+    function nextHand() {
+      if (S.phase !== 'hand_end') return fail('No hay una mano esperando para continuar.');
+      startHand();
+      return { ok: true, hand: S.hand };
+    }
+
+    function lastHandResult() {
+      return S.handResults.length ? S.handResults[S.handResults.length - 1] : null;
     }
 
     /* -------------------------------- contexto -------------------------------- */
@@ -345,7 +382,7 @@
       if (!c || c.location !== LOC.HAND || c.owner !== actor.id) return fail('Esa carta no está en la mano de quien tiene el turno.');
       var forced = S.forcedRank[actor.id] || null;
       if (forced && c.rank !== forced) {
-        return fail('Debes botar primero una carta de la ronda anunciada (' + lab(forced) + ').');
+        return fail('Debes jugar primero una carta de la ronda anunciada (' + lab(forced) + ').');
       }
       var ctx = fallContext(actor);
       var table = tableEntries();
@@ -549,6 +586,17 @@
       S.scores = { A: spec.scores && spec.scores.A || 0, B: spec.scores && spec.scores.B || 0 };
       S.forcedRank = spec.forcedRank ? JSON.parse(JSON.stringify(spec.forcedRank)) : {};
       S.rondas = []; S.log = []; S.timeline = []; S.handResults = [];
+      if (Array.isArray(spec.rondas)) {
+        S.rondas = spec.rondas.map(function (r) {
+          var rp = pOf(r.playerId);
+          return {
+            hand: r.hand || S.hand, deal: r.deal || S.deal,
+            playerId: r.playerId, team: r.team || (rp ? rp.team : 'A'),
+            rank: r.rank, holdsRemaining: r.holdsRemaining !== undefined ? r.holdsRemaining : 3,
+            status: r.status || 'activa'
+          };
+        });
+      }
       S.lastThrown = null; S.castigoWatch = null;
       if (spec.lastThrown) {
         var uid = S.table[spec.lastThrown.tableIndex];
@@ -599,6 +647,8 @@
         return R.planPlay(tableEntries(), { uid: c.uid, rank: c.rank }, action, fallContext(actor));
       },
       play: play,
+      nextHand: nextHand,
+      lastHandResult: lastHandResult,
       aiMove: aiMove,
       runAI: runAI,
       undo: undo,

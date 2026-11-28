@@ -148,11 +148,11 @@
               <span id="phaseSuggestion" class="text-[11px] font-semibold text-amber-300">1ra Mano (fase manual)</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <button id="phase1Btn" onclick="setHandPhase(1)" title="Transición manual: el fin del reparto depende de reglas pendientes de validación."
+              <button id="phase1Btn" onclick="setHandPhase(1)" title="Transición manual entre repartos de la calculadora."
                 class="py-1.5 px-2 rounded-lg text-xs font-bold border transition cursor-pointer bg-emerald-600/25 border-emerald-500 text-emerald-200">
                 1ra Mano
               </button>
-              <button id="phase2Btn" onclick="setHandPhase(2)" title="Transición manual: el fin del reparto depende de reglas pendientes de validación."
+              <button id="phase2Btn" onclick="setHandPhase(2)" title="Transición manual entre repartos de la calculadora."
                 class="py-1.5 px-2 rounded-lg text-xs font-bold border transition cursor-pointer bg-transparent border-emerald-800/60 text-gray-400 hover:text-gray-200">
                 2da Mano
               </button>
@@ -212,7 +212,7 @@
           </p>
         </div>
 
-        <button onclick="clearMyHandOnly()" title="Acción explícita: las cartas marcadas pasan al pozo desconocido. No se sabe si vuelven al mazo; regla pendiente de validación."
+        <button onclick="clearMyHandOnly()" title="Acción explícita: limpia tu mano en la calculadora y devuelve esas cartas al conteo desconocido."
           class="self-start md:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition cursor-pointer">
           Vaciar solo mi mano
         </button>
@@ -241,7 +241,7 @@
         </span>
       </div>
       <span class="text-[11px] text-emerald-300/80 font-medium">
-        Orden de valores mostrado (pendiente de validación): As → 2 → 3 → 4 → 5 → 6 → 7 → J → Q → K
+        Orden de valores del 40: As → 2 → 3 → 4 → 5 → 6 → 7 → J → Q → K
       </span>
     </div>
 
@@ -272,7 +272,7 @@
         <div class="bg-[#05120e]/60 p-3 rounded-xl border border-emerald-900/50">
           <p class="font-bold text-white mb-1">3. Ojo con el salto 7 → J</p>
           <p class="text-gray-400 leading-relaxed">
-            El orden mostrado incluye el salto <strong>7 → J</strong> (no hay 8, 9 ni 10). El efecto de una escalera sobre la captura depende de la carta superior de la mesa y de reglas aún pendientes de validación; esta calculadora no estima esa captura.
+            El orden mostrado incluye el salto <strong>7 → J</strong> (no hay 8, 9 ni 10). Esta calculadora independiente solo estima posesión de copia igual y no evalúa capturas por escalera (disponibles en el Entrenador).
           </p>
         </div>
       </div>

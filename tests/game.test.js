@@ -483,3 +483,54 @@ test('Undo restaura también una mano/reparto ya cambiados', () => {
   assert.ok(g.undo());
   assert.deepStrictEqual(JSON.parse(g.snapshot()), before);
 });
+
+/* ------------------------- pausa de fin de mano ------------------------- */
+test('Pausa de fin de mano: entra en hand_end, expone resumen y mantiene determinismo', () => {
+  const runMatch = (pauseBetweenHands) => {
+    const g = Game40.create({ mode: '1v1', seed: 33, humans: [], pauseBetweenHands });
+    let pauses = 0, guard = 0;
+    while (g.getState().phase !== 'finished' && guard++ < 800) {
+      if (g.getState().phase === 'hand_end') {
+        pauses++;
+        const v = g.validate();
+        assert.ok(v.ok, v.errors.join('; '));
+        assert.strictEqual(g.currentPlayer(), null);
+        assert.strictEqual(g.aiMove(), null);
+        const hr = g.lastHandResult();
+        assert.ok(hr && hr.cardsByPlayer && Array.isArray(hr.leftoverRanks));
+        assert.ok(hr.cartonStatus && hr.events && hr.nextDealerId);
+        assert.ok(g.nextHand().ok);
+      } else {
+        assert.ok(g.aiMove().ok);
+      }
+    }
+    return { snap: g.snapshot(), pauses };
+  };
+  const noPause = runMatch(false);
+  const withPause = runMatch(true);
+  assert.strictEqual(noPause.pauses, 0);
+  assert.ok(withPause.pauses >= 1, 'debe pausar al menos una vez entre manos');
+  const norm = (s) => {
+    const o = JSON.parse(s);
+    o.timeline = o.timeline.map(e => { const c = Object.assign({}, e); delete c.logTo; return c; });
+    return JSON.stringify(o);
+  };
+  assert.strictEqual(norm(withPause.snap), norm(noPause.snap), 'pausar entre manos conserva determinismo exacto');
+});
+
+test('Pausa de fin de mano: undo desde hand_end restaura el último turno humano', () => {
+  const g = Game40.create({ mode: '1v1', seed: 1, empty: true, humans: ['yo'], pauseBetweenHands: true });
+  g.setup({
+    hands: { yo: ['K'] }, table: ['3', '4'], turn: 'yo', deal: 4, dealer: 1,
+    captured: { yo: 20, rival: 4 }, scores: { A: 2, B: 0 }
+  });
+  const before = JSON.parse(g.snapshot());
+  assert.ok(play(g, 'yo', 'K').ok);
+  assert.strictEqual(g.getState().phase, 'hand_end');
+  assert.strictEqual(g.getState().scores.A, 8, 'cartón de 20 cartas = +6');
+  assert.strictEqual(g.lastHandResult().cartonStatus.A, 'awarded');
+  assert.strictEqual(g.undo(), true);
+  assert.deepStrictEqual(JSON.parse(g.snapshot()), before);
+  assert.strictEqual(g.getState().phase, 'playing');
+  assert.strictEqual(g.getState().handResults.length, 0);
+});

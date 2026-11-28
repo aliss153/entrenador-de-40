@@ -175,14 +175,14 @@ test('Entrenador: los ids que usa entrenador.js existen en su HTML y los scripts
   const html = fs.readFileSync(path.join(ROOT, 'entrenador_40_ecuatoriano.html'), 'utf8');
   const ids = new Set((html.match(/\bid="([^"]+)"/g) || []).map(m => m.slice(4, -1)));
   const src = fs.readFileSync(path.join(ROOT, 'entrenador.js'), 'utf8');
-  const used = new Set(['expSeg', 'modeSeg', 'partnerSeg', 'levelSeg', 'speedSeg', 'scoreA', 'scoreB']);   // ids armados dinámicamente
+  const used = new Set(['profileSeg', 'expSeg', 'modeSeg', 'partnerSeg', 'levelSeg', 'speedSeg', 'scoreA', 'scoreB']);   // ids armados dinámicamente
   const re = /\$\(\s*'([A-Za-z0-9_]+)'\s*\)/g;
   let m;
   while ((m = re.exec(src))) used.add(m[1]);
   const missing = [...used].filter(i => !ids.has(i));
   assert.deepStrictEqual(missing, [], 'ids que faltan: ' + missing.join(', '));
   const scripts = (html.match(/<script src="\.\/([^"]+)"><\/script>/g) || []).map(s => s.match(/src="\.\/([^"]+)"/)[1]);
-  assert.deepStrictEqual(scripts, ['prob40.js', 'rules40.js', 'perros40.js', 'game40.js', 'ai40.js', 'coach40.js', 'flow40.js', 'entrenador.js']);
+  assert.deepStrictEqual(scripts, ['prob40.js', 'rules40.js', 'perros40.js', 'game40.js', 'ai40.js', 'coach40.js', 'flow40.js', 'tutorial40.js', 'entrenador.js']);
   scripts.forEach(f => assert.ok(fs.existsSync(path.join(ROOT, f)), f));
   assert.ok(!/YO vs 3 PC|3 PC/.test(html + src), 'ya no existe el modo YO vs 3 PC');
 });

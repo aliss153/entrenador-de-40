@@ -267,6 +267,39 @@ test('Experiencia 9c: con dos personas en el mismo dispositivo, la mano exige co
   assert.strictEqual(flow.status().needsReveal, true, 'el compañero también debe confirmar');
 });
 
+test('Experiencia Fin de Mano: Flow40 detiene temporizadores en hand_end y permite continuar o activar avance automático', () => {
+  const clock = makeClock();
+  const g = Game40.create({ mode: '1v1', seed: 1, empty: true, humans: ['yo'], pauseBetweenHands: true });
+  g.setup({
+    hands: { yo: ['7'] }, table: ['3', '4'], turn: 'yo', deal: 4, dealer: 1,
+    captured: { yo: 19, rival: 4 }, scores: { A: 2, B: 0 }
+  });
+  const flow = Flow40.create({ game: g, speed: 'fast', handPause: true, schedule: clock.schedule, cancel: clock.cancel });
+  const sel = flow.select(g.uidInHand('yo', '7'));
+  flow.choose(sel.options[0].id);
+  assert.ok(flow.confirm().ok);
+  assert.strictEqual(flow.status().handEnd, true);
+  assert.strictEqual(flow.status().canContinueHand, true);
+  assert.strictEqual(flow.status().waiting, 'hand-end');
+  assert.strictEqual(clock.pending(), 0, 'en fin de mano no corre ningún temporizador');
+  assert.ok(flow.continueHand().ok);
+  assert.strictEqual(g.getState().hand, 2);
+  assert.strictEqual(flow.status().handEnd, false);
+
+  // Con handPause=false continúa automáticamente a la siguiente mano sin violar el turno humano.
+  const mutating = Object.keys(flow).filter(k => /play|auto|confirm/i.test(k));
+  assert.deepStrictEqual(mutating, ['confirm']);
+  const g2 = Game40.create({ mode: '1v1', seed: 1, empty: true, humans: ['yo'], pauseBetweenHands: true });
+  g2.setup({ hands: { yo: ['7'] }, table: ['3', '4'], turn: 'yo', deal: 4, dealer: 1 });
+  const flow2 = Flow40.create({ game: g2, speed: 'fast', handPause: false, schedule: clock.schedule, cancel: clock.cancel });
+  const sel2 = flow2.select(g2.uidInHand('yo', '7'));
+  flow2.choose(sel2.options[0].id);
+  assert.ok(flow2.confirm().ok);
+  assert.strictEqual(g2.getState().hand, 2, 'continúa a mano 2 cuando handPause=false');
+  assert.strictEqual(g2.getState().phase, 'playing');
+  if (flow2.status().humanTurn) assert.strictEqual(clock.pending(), 0);
+});
+
 /* ---------------------------- 10–11: el coach ---------------------------- */
 test('Experiencia 10: el coach no revela cartas ocultas (misma respuesta aunque cambien las manos ajenas)', () => {
   let totalSwaps = 0;

@@ -12,7 +12,16 @@
       <span class="brand-mark">Entrenador de 40</span>
       <span class="brand-sub">Observa · piensa · juega · aprende</span>
     </div>
+    <div class="top-profile">
+      <span class="tool-label">Perfil</span>
+      <div class="segment small" id="profileSeg" role="group" aria-label="Perfil de experiencia">
+        <button data-profile="beginner" class="on" title="Explicaciones claras, sin estadísticas complejas y con guías de reglas">Principiante</button>
+        <button data-profile="intermediate" title="Pistas bajo demanda, memoria simple y equilibrio táctico">Intermedio</button>
+        <button data-profile="advanced" title="Memoria completa, probabilidades, inferencias y desglose analítico">Avanzado</button>
+      </div>
+    </div>
     <div class="top-actions">
+      <button id="tutorialBtn" class="btn ghost small">Tutorial</button>
       <button id="coachBtn" class="btn ghost small" aria-expanded="true">Coach</button>
       <button id="helpBtn" class="btn ghost small">Cómo se juega</button>
       <a class="btn ghost small link" href="./contador_y_calculadora_de_probabilidades_40_ecuatoriano.html">Calculadora</a>
@@ -23,7 +32,7 @@
     <summary><span class="sum-title">Partida</span> <span id="setupSummary" class="sum-text"></span> <span class="sum-hint">cambiar ▾</span></summary>
     <div class="setup-grid">
       <div class="tool-group">
-        <span class="tool-label">Experiencia</span>
+        <span class="tool-label">Modalidad de entrenamiento</span>
         <div class="segment" id="expSeg">
           <button data-exp="learn" class="on">Aprender</button>
           <button data-exp="practice">Practicar</button>
@@ -32,7 +41,7 @@
         <span class="exp-desc" id="expDesc"></span>
       </div>
       <div class="tool-group">
-        <span class="tool-label">Modalidad</span>
+        <span class="tool-label">Jugadores</span>
         <div class="segment" id="modeSeg">
           <button data-mode="1v1" class="on">1 vs 1</button>
           <button data-mode="2v2">2 vs 2</button>
@@ -55,10 +64,27 @@
       </div>
       <div class="tool-group buttons">
         <button id="newBtn" class="btn primary">Nueva partida</button>
+        <label class="check"><input type="checkbox" id="handPauseCheck" checked /> Pausar al fin de mano</label>
+        <label class="check"><input type="checkbox" id="perrosCheck" /> Mostrar perros</label>
         <label class="check"><input type="checkbox" id="skipAnim" /> Sin animaciones</label>
       </div>
     </div>
   </details>
+
+  <section class="tutorial-bar" id="tutorialBar" hidden aria-live="polite">
+    <div class="tut-head">
+      <span class="tut-step" id="tutStepLabel">Módulo 1 de 7</span>
+      <h2 id="tutTitle">Tutorial interactivo</h2>
+      <div class="tut-nav">
+        <button id="tutPrevBtn" class="btn ghost small">◂ Anterior</button>
+        <button id="tutRetryBtn" class="btn ghost small">↺ Reintentar</button>
+        <button id="tutNextBtn" class="btn primary small" hidden>Siguiente ▸</button>
+        <button id="tutExitBtn" class="btn ghost small">Salir del tutorial</button>
+      </div>
+    </div>
+    <p class="tut-prompt" id="tutPrompt"></p>
+    <div class="tut-feedback" id="tutFeedback" hidden></div>
+  </section>
 
   <main class="stage">
     <section class="table-col">
@@ -85,6 +111,28 @@
         <div class="seat seat-bottom" id="seatBottom"></div>
       </div>
 
+      <section class="handend-card" id="handEndCard" hidden aria-live="polite"></section>
+      <section class="inline-feedback" id="inlineFeedback" hidden aria-live="polite"></section>
+      <section class="rule-tip" id="ruleTipSlot" hidden aria-live="polite"></section>
+
+      <section class="hand-dock" id="handDock">
+        <ol class="stepper" id="stepper" hidden>
+          <li data-step="1"><b>1</b> Observar</li>
+          <li data-step="2"><b>2</b> Analizar</li>
+          <li data-step="3"><b>3</b> Pensar</li>
+          <li data-step="4"><b>4</b> Jugar</li>
+          <li data-step="5"><b>5</b> Aprender</li>
+        </ol>
+        <div class="hand-head">
+          <h2 id="handTitle">Mi mano</h2>
+          <span class="hand-status" id="handStatus"></span>
+        </div>
+        <div class="hand-cards" id="handCards"></div>
+        <div class="actions" id="actionPanel"></div>
+      </section>
+
+      <section class="endcard" id="endCard" hidden></section>
+
       <section class="flowbar" id="flowBar" aria-live="polite">
         <div class="flow-main">
           <div class="flow-text" id="flowText"></div>
@@ -104,24 +152,6 @@
           <button id="undoBtn" class="btn small" disabled>↶ Deshacer</button>
         </div>
       </section>
-
-      <section class="hand-dock" id="handDock">
-        <ol class="stepper" id="stepper" hidden>
-          <li data-step="1"><b>1</b> Observar</li>
-          <li data-step="2"><b>2</b> Analizar</li>
-          <li data-step="3"><b>3</b> Pensar</li>
-          <li data-step="4"><b>4</b> Jugar</li>
-          <li data-step="5"><b>5</b> Aprender</li>
-        </ol>
-        <div class="hand-head">
-          <h2 id="handTitle">Mi mano</h2>
-          <span class="hand-status" id="handStatus"></span>
-        </div>
-        <div class="hand-cards" id="handCards"></div>
-        <div class="actions" id="actionPanel"></div>
-      </section>
-
-      <section class="endcard" id="endCard" hidden></section>
     </section>
 
     <aside class="coach" id="coach">
@@ -137,7 +167,7 @@
           <div class="panel-head"><h3 id="feedbackTitle">Tu última jugada</h3><button id="moreEvalBtn" class="btn ghost small" hidden>Ver análisis</button></div>
           <div id="coachFeedback" class="coach-lines"></div>
         </section>
-        <section class="panel">
+        <section class="panel" id="panelTools">
           <div class="tabs" role="tablist">
             <button class="tab on" data-tab="memory" role="tab">Memoria</button>
             <button class="tab" data-tab="history" role="tab">Historial</button>
@@ -145,6 +175,7 @@
           <div id="tabMemory">
             <div class="panel-head"><span class="tool-label">Cartas vistas</span><button id="memoryToggle" class="btn ghost small">Ocultar conteo</button></div>
             <div class="memory-grid" id="memoryGrid"></div>
+            <div id="memoryLegend" class="mem-legend"></div>
             <div id="memoryLines" class="coach-lines memory-lines"></div>
           </div>
           <div id="tabHistory" hidden>
@@ -156,7 +187,7 @@
     </aside>
   </main>
 
-  <div class="overlay" id="handoffOverlay">
+  <div class="overlay" id="handoffOverlay" role="dialog" aria-modal="true" aria-labelledby="handoffName">
     <div class="modal">
       <h2>Turno de <span id="handoffName">MI COMPA</span></h2>
       <p>Entrega el dispositivo. La mano permanece oculta hasta que confirme que está lista.</p>
@@ -164,16 +195,39 @@
     </div>
   </div>
 
-  <div class="overlay" id="helpOverlay">
+  <div class="overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <div class="modal">
-      <h2>Cómo se juega</h2>
-      <p><b>Objetivo:</b> llegar a 40 puntos. Cada jugador recibe 5 cartas por reparto (2 repartos por mano en 2 vs 2, 4 en 1 vs 1). Se juega hacia la derecha.</p>
-      <p><b>Tu turno:</b> elige una carta, mira tus posibilidades (capturar por igualdad o por suma, o no capturar), decide si sigues la escalera y confirma. Nada se juega hasta que confirmas y no hay límite de tiempo.</p>
-      <p><b>Capturar:</b> por <b>igualdad</b> o por <b>suma</b> de exactamente dos cartas numéricas (A vale 1; J, Q y K no suman). Después puedes seguir la <b>escalera</b> A→2→…→7→J→Q→K (opcional). Nunca estás obligado a capturar.</p>
-      <p><b>Puntos:</b> caída +2, limpia +2 (con caída suman +2 en total), ronda +2, castigo +10, cartón al final de la mano. Desde 30 ya no hay cartón. En 38 solo una caída gana.</p>
-      <p><b>Experiencias:</b> <b>Aprender</b> te guía en cinco pasos con ayudas opcionales; <b>Practicar</b> te deja jugar libre y pedir pistas; <b>Partida real</b> casi no te explica nada.</p>
-      <p class="note">Perros del marcador: cada perro visible vale 2 puntos y cada volteado 10.</p>
+      <h2 id="helpTitle">Cómo se juega al 40 ecuatoriano</h2>
+      <p><b>Objetivo:</b> llegar a 40 puntos. Cada jugador recibe 5 cartas por reparto (4 repartos por mano en 1 vs 1, 2 en 2 vs 2). Se juega hacia la derecha y los palos no importan.</p>
+      <p><b>Tu turno:</b> elige una carta, revisa qué capturas puedes hacer (por igualdad, por suma de exactamente dos cartas numéricas o no capturar), decide si sigues la escalera y pulsa «Confirmar jugada». Nunca hay reloj en tu turno.</p>
+      <div id="glossaryList" class="glossary-list"></div>
       <div class="modal-actions"><button id="closeHelpBtn" class="btn primary">Entendido</button></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="welcomeOverlay" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="modal">
+      <h2 id="welcomeTitle">Bienvenido al Entrenador de 40</h2>
+      <p>Elige cómo quieres empezar. Puedes cambiar de perfil o abrir el tutorial en cualquier momento desde la barra superior.</p>
+      <div class="welcome-grid">
+        <button class="welcome-card primary-card" id="welcomeStartTutBtn" type="button">
+          <b>Nunca he jugado 40 — Hacer tutorial guiado</b>
+          <span>7 módulos cortos con cartas reales sobre la mesa para aprender jugando desde cero.</span>
+        </button>
+        <button class="welcome-card" data-welcome="beginner" type="button">
+          <b>Principiante — Ir directo a una partida guiada</b>
+          <span>Empiezas jugando tú, con explicaciones claras, sin estadísticas complejas y avisos de reglas.</span>
+        </button>
+        <button class="welcome-card" data-welcome="intermediate" type="button">
+          <b>Intermedio — Practicar decisiones</b>
+          <span>Pistas bajo demanda, seguimiento básico de cartas y evaluación de jugadas alternativas.</span>
+        </button>
+        <button class="welcome-card" data-welcome="advanced" type="button">
+          <b>Avanzado — Análisis completo</b>
+          <span>Memoria de 40 cartas, estimaciones hipergeométricas, inferencias y desglose por componentes.</span>
+        </button>
+      </div>
+      <div class="modal-actions"><button id="welcomeSkipBtn" class="btn ghost">Cerrar</button></div>
     </div>
   </div>
 
@@ -184,6 +238,7 @@
   <script src="./ai40.js"></script>
   <script src="./coach40.js"></script>
   <script src="./flow40.js"></script>
+  <script src="./tutorial40.js"></script>
   <script src="./entrenador.js"></script>
 </body>
 </html>

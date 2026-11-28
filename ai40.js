@@ -80,13 +80,21 @@
   }
 
   /* --------------------------------- valores --------------------------------- */
+  /** Detalle en puntos de un evento para un equipo (respeta regla de 38 y victoria). */
+  function evalPoints(score, pts, kind) {
+    if (!(pts > 0)) return { value: 0, rawPts: 0, wins: false, ignored38: false };
+    var res = R.addPoints(score, pts, kind);
+    return {
+      value: res.ignored ? 0 : (res.won ? WIN : res.applied),
+      rawPts: res.applied,
+      wins: !!res.won,
+      ignored38: !!res.ignored
+    };
+  }
+
   /** Valor en puntos de un evento para un equipo (respeta regla de 38 y victoria). */
   function val(score, pts, kind) {
-    if (!(pts > 0)) return 0;
-    var res = R.addPoints(score, pts, kind);
-    if (res.ignored) return 0;
-    if (res.won) return WIN;
-    return res.applied;
+    return evalPoints(score, pts, kind).value;
   }
   function cardWeight(params, score) { return score < R.CARTON_CUTOFF ? params.cardW : 0.08; }
 
@@ -142,7 +150,18 @@
 
   function describe(a) {
     if (a.type === 'bota') return 'botar ' + R.label(a.rank);
-    return 'jugar ' + R.label(a.rank) + ' y capturar por ' + a.type + (a.ladder ? ' + escalera de ' + a.ladder : '');
+    var capText = a.option
+      ? (a.type === 'suma'
+        ? a.option.ranks.map(R.label).join(' + ') + ' (suma)'
+        : R.label(a.option.ranks[0]) + ' (igualdad)')
+      : 'por ' + a.type;
+    var ladText = '';
+    if (a.ladder && a.ladderUids && a.ladderUids.length) {
+      ladText = ' + escalera ' + a.ladderUids.map(function (u) { return R.label(u.split('-')[0]); }).join('-');
+    } else if (a.ladder) {
+      ladText = ' + escalera de ' + a.ladder;
+    }
+    return 'jugar ' + R.label(a.rank) + ' y capturar ' + capText + ladText;
   }
 
   /**
@@ -154,12 +173,18 @@
     var ctx = { fallUid: view.fallUid || null, castigoUid: view.castigoUid || null };
     var all = R.enumerateActions(view.hand, view.table, ctx, view.legalUids);
     var acts = dedupe(all);
+    var myScore = view.scores ? view.scores[view.team] : 0;
 
     if (level === 'basic') {
       return acts.map(function (a, i) {
+        var ep = evalPoints(myScore, a.points.pts, a.points.kind);
         var s = (a.type !== 'bota' && a.ladder === 0) ? 100 + a.capturedUids.length : -i;
         if (a.type !== 'bota' && a.ladder > 0) s = -1000;
-        return { action: toAction(a), raw: a, score: s, parts: {}, text: describe(a) };
+        return {
+          action: toAction(a), raw: a, score: s,
+          parts: { immediate: ep.value, rawPts: ep.rawPts, wins: ep.wins, ignored38: ep.ignored38 },
+          text: describe(a)
+        };
       }).sort(function (x, y) { return y.score - x.score; });
     }
 
@@ -170,11 +195,11 @@
     var nextId = order[(me + 1) % n];
     var secondId = n === 4 ? order[(me + 3) % 4] : null;
     var partnerId = view.partnerId;
-    var myScore = view.scores[view.team];
     var cwMine = cardWeight(params, myScore);
 
     var scored = acts.map(function (a) {
-      var immediate = val(myScore, a.points.pts, a.points.kind);
+      var ep = evalPoints(myScore, a.points.pts, a.points.kind);
+      var immediate = ep.value;
       var cards = a.capturedUids.length * (a.type === 'bota' ? 0 : cwMine);
       var thrown = a.type === 'bota' ? a.uid : null;
       var ctxNext = {
@@ -196,7 +221,10 @@
       var score = immediate + cards - risk - risk2 + partner + future;
       return {
         action: toAction(a), raw: a, score: score, text: describe(a),
-        parts: { immediate: immediate, cards: cards, risk: risk, risk2: risk2, partner: partner, future: future }
+        parts: {
+          immediate: immediate, rawPts: ep.rawPts, wins: ep.wins, ignored38: ep.ignored38,
+          cards: cards, risk: risk, risk2: risk2, partner: partner, future: future
+        }
       };
     });
     scored.sort(function (x, y) { return y.score - x.score; });

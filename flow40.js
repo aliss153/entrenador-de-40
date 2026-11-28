@@ -29,6 +29,7 @@
     var game = opts.game;
     var speed = SPEEDS.indexOf(opts.speed) >= 0 ? opts.speed : 'paused';   // por defecto: pausado
     var hold = !!opts.holdAfterHuman;
+    var handPause = opts.handPause !== false;
     var handoff = !!opts.handoff;                   // 2 vs 2 con persona en el mismo dispositivo
     var schedule = opts.schedule || function (fn, ms) { return setTimeout(fn, ms); };
     var cancel = opts.cancel || function (h) { clearTimeout(h); };
@@ -43,6 +44,7 @@
     function S() { return game.getState(); }
     function actor() { return game.currentPlayer(); }
     function playing() { return S().phase === 'playing'; }
+    function isHandEnd() { return S().phase === 'hand_end'; }
     function isHumanTurn() { var a = actor(); return !!(playing() && a && a.human); }
     function isAiTurn() { var a = actor(); return !!(playing() && a && !a.human); }
     function needsReveal() { var a = actor(); return !!(handoff && isHumanTurn() && revealedFor !== a.id); }
@@ -73,6 +75,9 @@
     function afterMove() {
       draft = null;
       if (!isHumanTurn()) revealedFor = null;
+      if (isHandEnd() && !handPause && typeof game.nextHand === 'function') {
+        game.nextHand();
+      }
       scheduleAi();
       emit('move');
     }
@@ -82,20 +87,41 @@
       var a = playing() ? actor() : null;
       var human = !!(a && a.human);
       var waitingAi = !!(a && !a.human);
+      var he = isHandEnd();
       return {
         phase: S().phase,
         actorId: a ? a.id : null,
         actorName: a ? a.name : null,
         humanTurn: human,
         aiTurn: waitingAi,
+        handEnd: he,
+        handPause: handPause,
+        canContinueHand: he,
         speed: speed,
         held: held,
         needsReveal: needsReveal(),
-        // La IA espera un clic (pausado o tras la jugada humana) o un temporizador.
-        waiting: !a ? 'none' : (human ? 'human' : (speed === 'paused' || held ? 'click' : 'timer')),
+        // La IA espera un clic (pausado o tras la jugada humana) o un temporizador; en fin de mano espera continuar.
+        waiting: he ? 'hand-end' : (!a ? 'none' : (human ? 'human' : (speed === 'paused' || held ? 'click' : 'timer'))),
         canAdvance: waitingAi,
         canConfirm: human && !needsReveal() && !!draft && draft.captureId !== undefined
       };
+    }
+
+    function continueHand() {
+      if (!isHandEnd() || typeof game.nextHand !== 'function') return { ok: false, reason: 'not-hand-end' };
+      clearTimer();
+      draft = null; held = false; revealedFor = null;
+      var r = game.nextHand();
+      scheduleAi();
+      emit('hand');
+      return r;
+    }
+
+    function setHandPause(on) {
+      handPause = !!on;
+      if (!handPause && isHandEnd()) return continueHand();
+      emit('hand-pause');
+      return true;
     }
 
     /* ------------------------------ control de la IA ------------------------------ */
@@ -196,6 +222,7 @@
       game = g; draft = null; held = false; revealedFor = null; lastHumanEntry = null;
       if (o && o.speed && SPEEDS.indexOf(o.speed) >= 0) speed = o.speed;
       if (o && o.holdAfterHuman !== undefined) hold = !!o.holdAfterHuman;
+      if (o && o.handPause !== undefined) handPause = !!o.handPause;
       if (o && o.handoff !== undefined) handoff = !!o.handoff;
       scheduleAi();
       emit('new');
@@ -208,6 +235,7 @@
 
     return {
       status: status, advance: advance, setSpeed: setSpeed, setHold: setHold,
+      continueHand: continueHand, setHandPause: setHandPause, getHandPause: function () { return handPause; },
       select: select, choose: choose, setLadder: setLadder, clearDraft: clearDraft, preview: preview, confirm: confirm,
       reveal: reveal, undo: undo, setGame: setGame, destroy: destroy,
       getDraft: draftCopy, getSpeed: function () { return speed; },

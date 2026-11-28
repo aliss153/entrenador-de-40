@@ -101,7 +101,7 @@
     var lines = [];
 
     if (view.forcedRank && card.rank !== view.forcedRank) {
-      return { lines: [line('aviso', 'Primero debes botar un ' + lab(view.forcedRank) + ' (ronda anunciada).')], options: [] };
+      return { lines: [line('aviso', 'Primero debes jugar un ' + lab(view.forcedRank) + ' (ronda anunciada: puedes botarlo o capturar con él).')], options: [] };
     }
     if (view.forcedRank) lines.push(line('aviso', 'Ronda: tu ' + lab(card.rank) + ' queda expuesto. Si ' + nextName + ' lo captura por igualdad, regalas 10 puntos.'));
 
@@ -139,13 +139,40 @@
   }
 
   /* ------------------------------- sugerencia ------------------------------- */
-  function reasonsOf(e) {
+  function reasonsOf(e, view) {
     var p = e.parts || {}, r = [];
-    if (e.raw.events.castigo) r.push('Cobras el castigo de ronda (+10).');
-    else if (e.raw.events.caida) r.push('Es una caída (+2).');
-    if (e.raw.events.limpia && !e.raw.events.castigo) r.push('Dejas la mesa limpia' + (e.raw.events.caida ? ' (con la caída suma +2 en total).' : ' (+2).'));
-    if (e.raw.type !== 'bota') r.push('Capturas ' + (e.raw.capturedUids.length) + ' cartas (cuentan para el cartón).');
-    if (p.risk !== undefined) r.push(riskLevel(p.risk) === 'bajo' ? 'Dejas poco que capturar al rival.' : 'Cuidado: el rival tiene opciones sobre lo que dejas (' + riskLevel(p.risk) + ').');
+    var myScore = view && view.scores ? view.scores[view.team] : 0;
+    var cartonOn = R.cartonApplies(myScore);
+    var at38 = p.ignored38 || myScore >= R.GUARD_38;
+    if (p.wins) {
+      if (e.raw.events.castigo) r.push('Cobras el castigo (+10) y ganas la partida.');
+      else if (e.raw.events.caida) r.push('Haces caída (+2) y ganas la partida.');
+      else r.push('Ganas la partida con esta jugada.');
+    } else {
+      if (e.raw.events.castigo) r.push('Cobras el castigo de ronda (+10).');
+      else if (e.raw.events.caida) r.push('Es una caída (+2).');
+      if (e.raw.events.limpia && !e.raw.events.castigo) {
+        if (e.raw.events.caida) r.push('También dejas la mesa limpia (con la caída suma +2 en total).');
+        else if (at38) r.push('Dejas la mesa vacía (en 38 la limpia no suma puntos, pero quita cartas al rival).');
+        else r.push('Dejas la mesa limpia (+2).');
+      }
+    }
+    if (e.raw.type !== 'bota') {
+      r.push(cartonOn
+        ? 'Capturas ' + e.raw.capturedUids.length + ' cartas (cuentan para el cartón).'
+        : 'Capturas ' + e.raw.capturedUids.length + ' cartas de la mesa (desde 30 ya no hay cartón).');
+    } else if (view) {
+      var kn = AI.knowledge(view, true);
+      if (kn.seen[e.raw.rank] >= 3) r.push('Descarte seguro: ya viste ' + kn.seen[e.raw.rank] + ' de 4 copias de ' + lab(e.raw.rank) + '.');
+    }
+    if (p.risk !== undefined) {
+      var totalRisk = p.risk + (p.risk2 || 0);
+      r.push(riskLevel(totalRisk) === 'bajo'
+        ? 'Dejas poco que capturar al rival.'
+        : 'Cuidado: el rival tiene opciones sobre lo que dejas (riesgo ' + riskLevel(totalRisk) + ').');
+    }
+    if ((p.partner || 0) >= 0.3) r.push('Dejas buenas opciones para tu compañero.');
+    if ((p.future || 0) >= 0.25 && r.length < 3) r.push('Conservas capturas útiles para el siguiente turno.');
     return r.slice(0, 3);
   }
 
@@ -154,7 +181,7 @@
     if (!list.length) return null;
     var top = list[0];
     return {
-      action: top.action, text: top.text, reasons: reasonsOf(top),
+      action: top.action, text: top.text, reasons: reasonsOf(top, view),
       alternatives: list.slice(1, 3).map(function (e) { return { text: e.text, gap: top.score - e.score }; })
     };
   }
@@ -200,7 +227,7 @@
       verdict: 'mejor', gap: gap, best: best.text,
       lines: [
         line('aviso', 'El coach habría preferido: ' + best.text + '.'),
-        line('dato', 'Motivo: ' + (reasonsOf(best)[0] || 'menor riesgo.') + ' (Se juzga con tu información de ese turno, no por lo que pasó después.)')
+        line('dato', 'Motivo: ' + (reasonsOf(best, entry.viewBefore)[0] || 'menor riesgo.') + ' (Se juzga con tu información de ese turno, no por lo que pasó después.)')
       ]
     };
   }
@@ -223,13 +250,31 @@
 
   /**
    * Qué podría capturar un jugador `pid` sobre una mesa dada, SI tuviera la
-   * carta adecuada. No dice qué tiene: da posibilidades y una estimación.
+   * carta adecuada. Tiene en cuenta rondas anunciadas públicas (certeza).
    */
   function threats(view, tableAfter, pid, ctx) {
     var kn = AI.knowledge(view, true);
-    var items = [], K = 0;
+    var n = (view.handCounts && view.handCounts[pid]) || 0;
+    var freeHand = n;
+    var poolAdj = kn.pool;
+    var unseenAdj = {};
+    R.RANKS.forEach(function (r) { unseenAdj[r] = kn.unseen[r]; });
+    var sureRanks = {};
+    (view.rondas || []).forEach(function (r) {
+      if (r.holdsRemaining <= 0 || r.playerId === view.viewerId) return;
+      var held = Math.min(r.holdsRemaining, Math.max(0, unseenAdj[r.rank] || 0));
+      unseenAdj[r.rank] = Math.max(0, (unseenAdj[r.rank] || 0) - held);
+      poolAdj = Math.max(0, poolAdj - held);
+      if (r.playerId === pid) {
+        sureRanks[r.rank] = (sureRanks[r.rank] || 0) + r.holdsRemaining;
+        freeHand = Math.max(0, freeHand - r.holdsRemaining);
+      }
+    });
+    var items = [], K = 0, certainRanks = [];
     R.RANKS.forEach(function (s) {
-      if (kn.unseen[s] <= 0) return;                       // ya no quedan copias por ver
+      var sure = !!sureRanks[s];
+      var rem = unseenAdj[s] || 0;
+      if (!sure && rem <= 0) return;                       // ya no quedan copias libres por ver
       var opts = R.findCaptureOptions(s, tableAfter, ctx || {});
       if (!opts.length) return;
       var best = null;
@@ -237,21 +282,22 @@
         var rest = tableAfter.filter(function (e) { return o.uids.indexOf(e.uid) < 0; });
         var lad = R.ladderCandidates(s, rest);
         var plan = R.planPlay(tableAfter, { uid: '?' + s, rank: s }, { captureId: o.id, ladder: lad.length }, ctx || {});
-        var n = o.uids.length + lad.length;
-        var score = plan.points.pts * 10 + n;
-        if (!best || score > best.score) best = { o: o, n: n, lad: lad.length, pts: plan.points.pts, score: score };
+        var cnt = o.uids.length + lad.length;
+        var score = plan.points.pts * 10 + cnt;
+        if (!best || score > best.score) best = { o: o, n: cnt, lad: lad.length, pts: plan.points.pts, score: score };
       });
       var how = best.o.type === 'suma' ? 'suma ' + best.o.ranks.map(lab).join('+') : 'igualdad';
       items.push({
-        rank: s, n: best.n, pts: best.pts, score: best.score,
-        text: 'un ' + lab(s) + ' (' + how + (best.lad ? ' + escalera' : '') + (best.o.castigo ? ' · CASTIGO' : (best.o.fall ? ' · caída' : '')) + ')'
+        rank: s, n: best.n, pts: best.pts, score: best.score, certain: sure,
+        text: 'un ' + lab(s) + ' (' + how + (best.lad ? ' + escalera' : '') + (best.o.castigo ? ' · CASTIGO' : (best.o.fall ? ' · caída' : '')) + (sure ? ' · ronda anunciada' : '') + ')'
       });
-      K += kn.unseen[s];
+      if (sure) certainRanks.push(s);
+      else K += rem;
     });
     items.sort(function (a, b) { return b.score - a.score; });
-    var n = view.handCounts[pid] || 0;
-    var pAny = items.length ? Prob.probAtLeastOne(kn.pool, K, n) : 0;
-    return { items: items, pAny: pAny, hand: n };
+    var certainByRonda = certainRanks.length > 0;
+    var pAny = certainByRonda ? 1 : (items.length ? Prob.probAtLeastOne(poolAdj, K, freeHand) : 0);
+    return { items: items, pAny: pAny, hand: n, certainByRonda: certainByRonda, certainRanks: certainRanks };
   }
 
   /** Posibilidades REALES de una carta, descritas sin elegir ni puntuar «lo mejor». */
@@ -259,10 +305,13 @@
     var card = myCard(view, uid);
     if (!card) return [];
     var ctx = { fallUid: view.fallUid, castigoUid: view.castigoUid };
+    var myScore = view.scores ? view.scores[view.team] : 0;
+    var at38 = myScore >= R.GUARD_38;
     var out = [];
     var bota = R.planPlay(view.table, card, { captureId: null, ladder: 0 }, ctx);
     out.push({
-      key: 'bota', captureId: null, kind: 'bota', ladder: [],
+      key: 'bota', captureId: null, kind: 'bota', ladder: [], ladderUids: [], takesUids: [],
+      directLimpia: false, ladderLimpia: false,
       label: 'No capturar: dejar el ' + lab(card.rank) + ' en la mesa',
       takes: [], leaves: bota.tableAfter.map(function (e) { return e.rank; }), tags: [],
       summary: 'Quedaría en mesa: ' + tableText(bota.tableAfter, 'solo tu carta') + '.'
@@ -271,15 +320,25 @@
       var rest = view.table.filter(function (e) { return o.uids.indexOf(e.uid) < 0; });
       var lad = R.ladderCandidates(card.rank, rest);
       var plan = R.planPlay(view.table, card, { captureId: o.id, ladder: 0 }, ctx);
+      var planMax = lad.length ? R.planPlay(view.table, card, { captureId: o.id, ladder: lad.length }, ctx) : plan;
       var tags = [];
       if (o.castigo) tags.push('CASTIGO +10'); else if (o.fall) tags.push('CAÍDA +2');
-      if (plan.events.limpia && !plan.events.castigo && !plan.events.caida) tags.push('LIMPIA +2');
+      if (plan.events.limpia && !plan.events.castigo && !plan.events.caida) {
+        tags.push(at38 ? 'LIMPIA (0 pts en 38)' : 'LIMPIA +2');
+      } else if (lad.length && planMax.events.limpia && !planMax.events.castigo && !planMax.events.caida) {
+        tags.push(at38 ? 'LIMPIA con escalera (0 pts en 38)' : 'LIMPIA +2 con escalera');
+      }
       out.push({
-        key: o.id, captureId: o.id, kind: o.type, ladder: lad.map(function (e) { return e.rank; }),
+        key: o.id, captureId: o.id, kind: o.type,
+        ladder: lad.map(function (e) { return e.rank; }),
+        ladderUids: lad.map(function (e) { return e.uid; }),
+        takesUids: o.uids.slice(),
+        directLimpia: !!plan.events.limpia,
+        ladderLimpia: !!(lad.length && planMax.events.limpia),
         label: o.type === 'suma' ? 'Capturar ' + o.ranks.map(lab).join(' + ') + ' (suma)' : 'Capturar el ' + lab(o.ranks[0]) + ' (igualdad)',
         takes: o.ranks.slice(), leaves: plan.tableAfter.map(function (e) { return e.rank; }), tags: tags,
         summary: 'Te llevas ' + plan.capturedUids.length + ' cartas con la tuya. Quedaría: ' + tableText(plan.tableAfter, 'mesa vacía') + '.' +
-          (lad.length ? ' Escalera posible: ' + lad.map(function (e) { return lab(e.rank); }).join(' ') + '.' : '')
+          (lad.length ? ' Escalera posible: ' + lad.map(function (e) { return lab(e.rank); }).join(' ') + (planMax.events.limpia && !plan.events.limpia ? (at38 ? ' (deja mesa vacía).' : ' (LIMPIA +2 si la completas).') : '.') : '')
       });
     });
     return out;
@@ -342,7 +401,9 @@
       lines.push(line('dato', 'Quedaría en mesa: ' + tableText(plan.tableAfter, 'nada (mesa vacía)') + '.'));
       var t = threats(view, plan.tableAfter, next, plan.type === 'bota' ? { fallUid: card.uid, castigoUid: view.forcedRank ? card.uid : null } : {});
       if (!t.items.length) lines.push(line('dato', 'Con esa mesa nadie podría capturar nada, tenga la mano que tenga.'));
-      else {
+      else if (t.certainByRonda) {
+        lines.push(line('dato', nextName + ' capturaría con seguridad con ' + t.certainRanks.map(lab).join(' o ') + ' (por su ronda anunciada): ' + t.items.slice(0, 4).map(function (i) { return i.text; }).join('; ') + '.'));
+      } else {
         lines.push(line('dato', nextName + ' capturaría SI tuviera: ' + t.items.slice(0, 4).map(function (i) { return i.text; }).join('; ') + '.'));
         lines.push(line('prob', 'Estimación: ~' + pct(t.pAny) + ' de que tenga alguna carta con la que pueda capturar algo.'));
         lines.push(line('supuesto', 'Supone que sus ' + t.hand + ' cartas son una muestra al azar de las que no has visto.'));
@@ -466,22 +527,39 @@
     var top = list[0];
     var risks = list.map(function (e) { return e.parts.risk || 0; });
     var spread = Math.max.apply(null, risks) - Math.min.apply(null, risks);
+    var myScore = view.scores ? view.scores[view.team] : 0;
     var text;
-    if (top.raw.points.pts > 0) text = 'Alguna jugada puntúa: revisa si hay caída, limpia o castigo disponibles.';
-    else if (spread > 1.5) text = 'Fíjate en lo que dejas en la mesa: unas jugadas dejan mucho más que otras al rival.';
+    if (top.parts && top.parts.wins) text = '¡Atención! Hay una jugada que puede hacerte ganar la partida ahora mismo.';
+    else if (top.raw.points.pts > 0 && !(myScore >= R.GUARD_38 && top.raw.events.limpia && !top.raw.events.caida)) {
+      text = 'Alguna jugada puntúa: revisa si hay caída, limpia (incluso con escalera) o castigo disponibles.';
+    } else if (spread > 1.5) text = 'Fíjate en lo que dejas en la mesa: unas jugadas dejan mucho más que otras al rival.';
     else text = 'Compara cuántas cartas puedes llevarte y cuáles conservarías para después.';
     return { level: 1, text: text, reasons: [], action: null };
   }
 
   /* --------------------------- evaluación pedagógica --------------------------- */
-  function whyDiff(alt, ch) {
+  function whyDiff(alt, ch, view) {
     var a = alt.parts || {}, c = ch.parts || {}, pros = [], cons = [];
-    if (a.immediate - c.immediate >= 1) pros.push('+' + Math.round(a.immediate - c.immediate) + ' punto(s) más');
-    if (c.immediate - a.immediate >= 1) cons.push('menos puntos');
-    if (c.risk - a.risk >= 0.5) pros.push('dejaba menos opciones al rival');
-    if (a.risk - c.risk >= 0.5) cons.push('dejaba más opciones al rival');
-    if (a.cards - c.cards >= 0.3) pros.push('más cartas para el cartón');
-    if (c.cards - a.cards >= 0.3) cons.push('menos cartas para el cartón');
+    var myScore = view && view.scores ? view.scores[view.team] : 0;
+    var cartonOn = R.cartonApplies(myScore);
+    var aPts = a.rawPts !== undefined ? a.rawPts : (a.immediate || 0);
+    var cPts = c.rawPts !== undefined ? c.rawPts : (c.immediate || 0);
+    if (a.wins && !c.wins) {
+      pros.push('ganaba la partida (' + (aPts > 0 ? '+' + aPts + ' punto(s)' : 'victoria') + ')');
+    } else if (!a.wins && c.wins) {
+      cons.push('no ganaba la partida');
+    } else {
+      if (aPts - cPts >= 1) pros.push('+' + Math.round(aPts - cPts) + ' punto(s) más');
+      if (cPts - aPts >= 1) cons.push('-' + Math.round(cPts - aPts) + ' punto(s)');
+    }
+    var aRisk = (a.risk || 0) + (a.risk2 || 0);
+    var cRisk = (c.risk || 0) + (c.risk2 || 0);
+    if (cRisk - aRisk >= 0.5) pros.push('dejaba menos opciones al rival');
+    if (aRisk - cRisk >= 0.5) cons.push('dejaba más opciones al rival');
+    if (a.cards - c.cards >= 0.3) pros.push(cartonOn ? 'más cartas para el cartón' : 'más cartas recogidas de la mesa');
+    if (c.cards - a.cards >= 0.3) cons.push(cartonOn ? 'menos cartas para el cartón' : 'menos cartas recogidas');
+    if ((a.partner || 0) - (c.partner || 0) >= 0.3) pros.push('dejaba mejor mesa al compañero');
+    if ((c.partner || 0) - (a.partner || 0) >= 0.3) cons.push('dejaba menos juego al compañero');
     if (a.future - c.future >= 0.15) pros.push('conservaba mejores capturas para después');
     if (!pros.length && !cons.length) return 'Era una opción comparable a la tuya.';
     var out = [];
@@ -494,10 +572,12 @@
    * Evaluación de una jugada humana con la información que había en su turno.
    * No castiga por no coincidir con la IA: explica beneficio, riesgo y alternativas.
    */
-  function evaluatePlay(entry) {
+  function evaluatePlay(entry, opts) {
     if (!entry || !entry.viewBefore) return null;
     var view = entry.viewBefore;
-    var list = AI.evaluate(view, 'strong');
+    var prof = opts && opts.profile ? normalizeProfile(opts.profile) : 'advanced';
+    var evalLevel = (opts && opts.profile === 'beginner') ? 'medium' : 'strong';
+    var list = AI.evaluate(view, evalLevel);
     var chosen = null;
     list.forEach(function (e) {
       if (!chosen && e.raw.rank === entry.rank && e.raw.captureId === entry.captureId && e.raw.ladder === entry.ladder) chosen = e;
@@ -512,19 +592,40 @@
       mejorable: 'Había una opción con mejor balance.'
     }[verdict];
 
+    var myScore = view.scores ? view.scores[view.team] : 0;
+    var cartonOn = R.cartonApplies(myScore);
+    var hadCap = view.hand.some(function (c) {
+      return R.findCaptureOptions(c.rank, view.table, { fallUid: view.fallUid, castigoUid: view.castigoUid }).length > 0;
+    });
     var benefit = [];
     if (entry.events.castigo) benefit.push('Cobraste el castigo de ronda: +10.');
     else if (entry.events.caida) benefit.push('Hiciste caída: +2' + (entry.events.limpia ? ' (con limpia no suma más).' : '.'));
-    else if (entry.events.limpia) benefit.push('Dejaste la mesa limpia: +2.');
-    if (entry.type !== 'bota') benefit.push('Te llevaste ' + entry.capturedUids.length + ' cartas para tu cartón.');
-    else benefit.push('Soltaste una carta y conservaste tus capturas.');
+    else if (entry.events.limpia) {
+      benefit.push(myScore >= R.GUARD_38
+        ? 'Dejaste la mesa vacía (en 38 la limpia no suma puntos).'
+        : 'Dejaste la mesa limpia: +2.');
+    }
+    if (entry.type !== 'bota') {
+      benefit.push(cartonOn
+        ? 'Te llevaste ' + entry.capturedUids.length + ' cartas para tu cartón.'
+        : 'Te llevaste ' + entry.capturedUids.length + ' cartas de la mesa (desde 30 ya no cuentan para el cartón).');
+    } else if (hadCap) {
+      benefit.push('Soltaste una carta y conservaste tus capturas.');
+    } else {
+      benefit.push('Botaste una carta sobre la mesa (sin captura disponible con esa carta).');
+    }
 
     var risk = [];
     var th = threats(view, chosen.raw.tableAfter, view.nextPlayerId,
       entry.type === 'bota' ? { fallUid: entry.uid, castigoUid: entry.forced ? entry.uid : null } : {});
     if (!th.items.length) risk.push({ kind: 'dato', text: 'Dejaste una mesa sin capturas posibles para el rival.' });
-    else risk.push({ kind: 'prob', text: 'El rival podría capturar, por ejemplo, con ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join(' o ') +
-      '. Estimación: ~' + pct(th.pAny) + ' de que tenga alguna carta con la que pueda capturar algo.' });
+    else if (th.certainByRonda) risk.push({ kind: 'dato', text: 'Por su ronda anunciada, el rival tiene ' + th.certainRanks.map(lab).join(' o ') + ' para capturar: ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join(' o ') + '.' });
+    else if (prof === 'beginner') {
+      risk.push({ kind: 'aviso', text: 'El rival podría responder capturando con ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join(' o ') + '.' });
+    } else {
+      risk.push({ kind: 'prob', text: 'El rival podría capturar, por ejemplo, con ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join(' o ') +
+        '. Estimación: ~' + pct(th.pAny) + ' de que tenga alguna carta con la que pueda capturar algo.' });
+    }
 
     var alts = [];
     list.forEach(function (e) {
@@ -532,13 +633,346 @@
       var distinctType = (e.raw.type === 'bota') !== (chosen.raw.type === 'bota');
       var better = best === e && gap >= 0.4;
       if (better || (distinctType && !alts.some(function (x) { return x.type === e.raw.type; }))) {
-        alts.push({ label: e.text, type: e.raw.type, why: whyDiff(e, chosen) });
+        alts.push({ label: e.text, type: e.raw.type, why: whyDiff(e, chosen, view) });
       }
     });
+
+    var diagnosis = null;
+    if (verdict === 'mejorable') {
+      var bp = best.parts || {}, cp = chosen.parts || {};
+      if (bp.wins && !cp.wins) diagnosis = 'Dejaste pasar una jugada que ganaba la partida.';
+      else if (best.raw.events.castigo && !entry.events.castigo) diagnosis = 'Tenías un castigo (+10) disponible por ronda del rival.';
+      else if (best.raw.events.caida && !entry.events.caida) diagnosis = 'Tenías una caída (+2) segura sobre la carta recién botada.';
+      else if (best.raw.events.limpia && !entry.events.limpia && myScore < R.GUARD_38) diagnosis = 'Podías limpiar la mesa (+2) en este turno.';
+      else if ((cp.risk || 0) - (bp.risk || 0) >= 1) diagnosis = 'Dejaste una mesa expuesta al rival existiendo una salida más segura.';
+      else diagnosis = 'Había otra jugada con mejor balance entre capturas y riesgo.';
+    }
+
     return {
-      verdict: verdict, headline: headline, gap: gap,
+      verdict: verdict, headline: headline, gap: gap, diagnosis: diagnosis, canRetry: verdict === 'mejorable',
       benefit: benefit.slice(0, 2), risk: risk.slice(0, 1), alternatives: alts,
+      breakdown: { chosen: chosen.parts, best: best.parts, delta: gap },
       note: 'Se evalúa con tu información de ese turno, no por lo que pasó después: en el 40 también hay suerte.'
+    };
+  }
+
+  /* ====================================================================== *
+   * COACH CONTEXTUAL POR PERFIL Y REGLAS JUST-IN-TIME
+   * ====================================================================== */
+  var PROFILES = ['beginner', 'intermediate', 'advanced'];
+  function normalizeProfile(profile) {
+    return PROFILES.indexOf(profile) >= 0 ? profile : 'intermediate';
+  }
+  function capturedTeamCount(view, team) {
+    var t = team || view.team;
+    var count = 0;
+    (view.captured || []).forEach(function (c) { if (c.team === t) count++; });
+    return count;
+  }
+
+  /** Pregunta 1: ¿Qué puedo jugar? Resumen claro de las cartas de la mano actual. */
+  function summarizeHand(view, profile) {
+    var prof = normalizeProfile(profile);
+    var myScore = view.scores ? view.scores[view.team] : 0;
+    var at38 = myScore >= R.GUARD_38;
+    var legalSet = {};
+    (view.legalUids || []).forEach(function (u) { legalSet[u] = true; });
+    var castigoUids = [], fallUids = [], limpiaUids = [], captureUids = [], botaOnlyUids = [], forcedUids = [];
+    var examples = [];
+
+    view.hand.forEach(function (c) {
+      if (!legalSet[c.uid]) return;
+      if (view.forcedRank && c.rank === view.forcedRank) forcedUids.push(c.uid);
+      var opts = describeOptions(view, c.uid).filter(function (o) { return o.kind !== 'bota'; });
+      if (!opts.length) { botaOnlyUids.push(c.uid); return; }
+      captureUids.push(c.uid);
+      var hasCastigo = opts.some(function (o) { return o.tags.indexOf('CASTIGO +10') >= 0; });
+      var hasFall = opts.some(function (o) { return o.tags.indexOf('CAÍDA +2') >= 0; });
+      var hasLimpia = opts.some(function (o) { return o.directLimpia || o.ladderLimpia; });
+      if (hasCastigo) castigoUids.push(c.uid);
+      if (hasFall) fallUids.push(c.uid);
+      if (hasLimpia) limpiaUids.push(c.uid);
+      if (examples.length < 3) {
+        var o0 = opts[0];
+        examples.push(lab(c.rank) + ' (' + (o0.kind === 'suma' ? 'suma ' + o0.takes.map(lab).join('+') : 'igualdad') + ')');
+      }
+    });
+
+    var lines = [];
+    if (view.forcedRank) {
+      lines.push(line('aviso', 'Ronda obligada: en este primer turno debes jugar un ' + lab(view.forcedRank) + ' (puedes botarlo o capturar con él).'));
+    }
+    if (castigoUids.length) {
+      lines.push(line('aviso', '¡Oportunidad de CASTIGO (+10)! Puedes capturar por igualdad la carta de ronda recién botada.'));
+    } else if (fallUids.length) {
+      lines.push(line('aviso', '¡Tienes CAÍDA (+2)! Puedes capturar por igualdad la carta recién botada por el rival.'));
+    }
+    if (limpiaUids.length) {
+      lines.push(line('aviso', at38
+        ? 'Puedes vaciar la mesa (en 38 la limpia no suma puntos, solo caída o castigo ganan).'
+        : 'Puedes hacer LIMPIA (+2) dejando la mesa vacía tras capturar.'));
+    }
+    if (captureUids.length) {
+      lines.push(line('dato', 'Capturas disponibles con ' + captureUids.length + ' carta(s): ' + examples.join(', ') + '.'));
+    } else {
+      lines.push(line('dato', 'Ninguna de tus cartas captura en esta mesa: tendrás que botar una carta procurando dejar pocas opciones al rival.'));
+    }
+    if (prof === 'beginner') {
+      var hasAce = view.hand.some(function (c) { return c.rank === 'A'; });
+      var hasFace = view.hand.some(function (c) { return R.isFace(c.rank); });
+      var hasNumTable = view.table.some(function (e) { return R.isNumeric(e.rank); });
+      if (hasAce && hasNumTable) lines.push(line('consejo', 'Recuerda: el As (A) vale 1 en las sumas.'));
+      else if (hasFace && hasNumTable && !captureUids.length) lines.push(line('consejo', 'Las figuras (J, Q, K) no suman: solo capturan por igualdad o en escalera.'));
+    }
+    var headline = captureUids.length
+      ? (fallUids.length || castigoUids.length ? 'Tienes una jugada con puntos inmediatos.' : 'Tienes ' + captureUids.length + ' carta(s) con captura disponible.')
+      : 'Turno de descarte: elige la carta más segura para botar.';
+
+    return {
+      profile: prof,
+      headline: headline,
+      lines: lines.slice(0, 4),
+      counts: {
+        total: view.hand.length,
+        legal: (view.legalUids || []).length,
+        capturable: captureUids.length,
+        fall: fallUids.length,
+        limpia: limpiaUids.length,
+        castigo: castigoUids.length,
+        botaOnly: botaOnlyUids.length
+      },
+      highlights: {
+        captureUids: captureUids,
+        fallUids: fallUids,
+        limpiaUids: limpiaUids,
+        castigoUids: castigoUids,
+        forcedUids: forcedUids
+      }
+    };
+  }
+
+  /** Preguntas 4 y 5: ¿Qué puedo conseguir? + ¿Qué riesgo tiene esta decisión? */
+  function previewDecision(view, uid, action, profile) {
+    var prof = normalizeProfile(profile);
+    var card = myCard(view, uid);
+    if (!card) return null;
+    var ctx = { fallUid: view.fallUid, castigoUid: view.castigoUid };
+    var plan = R.planPlay(view.table, card, action || { captureId: null, ladder: 0 }, ctx);
+    if (!plan.ok) return { ok: false, error: plan.error };
+
+    var myScore = view.scores ? view.scores[view.team] : 0;
+    var cartonOn = R.cartonApplies(myScore);
+    var capBefore = capturedTeamCount(view, view.team);
+    var capGain = plan.type === 'bota' ? 0 : plan.capturedUids.length;
+    var capAfter = capBefore + capGain;
+    var ep = R.addPoints(myScore, plan.points.pts, plan.points.kind);
+    var gainLines = [];
+
+    if (plan.type === 'bota') {
+      gainLines.push(line('dato', 'Botas ' + lab(card.rank) + ' (0 puntos, 0 cartas). Mesa después: ' + tableText(plan.tableAfter, 'vacía') + '.'));
+    } else {
+      var took = plan.capturedUids.slice(1).map(function (u) {
+        var r = null; view.table.forEach(function (e) { if (e.uid === u) r = e.rank; });
+        return lab(r);
+      });
+      gainLines.push(line('dato', 'Te llevas ' + took.join(', ') + ' + tu ' + lab(card.rank) + ' (' + capGain + ' cartas). Mesa después: ' + tableText(plan.tableAfter, 'vacía') + '.'));
+      if (ep.won) gainLines.push(line('aviso', '¡Con esta jugada llegas a ' + ep.score + ' puntos y ganas la partida!'));
+      else if (plan.events.castigo) gainLines.push(line('aviso', 'Cobras CASTIGO: +10 puntos.'));
+      else if (plan.events.caida) gainLines.push(line('aviso', 'Haces CAÍDA: +2 puntos' + (plan.events.limpia ? ' (con limpia sigue siendo +2 en total).' : '.')));
+      else if (plan.events.limpia) {
+        gainLines.push(line('aviso', ep.ignored
+          ? 'Dejas la mesa vacía, pero en 38 la limpia no suma (solo caída o castigo ganan).'
+          : 'Haces LIMPIA: +2 puntos al vaciar la mesa.'));
+      }
+      if (cartonOn) {
+        gainLines.push(line('dato', 'Cartón de la mano: ' + capBefore + ' → ' + capAfter + ' cartas' +
+          (capAfter >= 20 ? ' (aseguras al menos +' + R.cartonPoints(capAfter) + ' de cartón).' : ' (te faltan ' + (20 - capAfter) + ' para llegar a 20).')));
+      } else {
+        gainLines.push(line('dato', myScore >= R.GUARD_38
+          ? 'Estás en ' + myScore + ': ya no aplica el cartón y solo caída o castigo ganan.'
+          : 'Tienes ' + myScore + ' puntos (desde 30 ya no se suma cartón).'));
+      }
+    }
+
+    var next = view.nextPlayerId, nextName = playerName(view, next);
+    var kn = AI.knowledge(view, true);
+    var th = threats(view, plan.tableAfter, next, plan.type === 'bota' ? { fallUid: card.uid, castigoUid: view.forcedRank ? card.uid : null } : {});
+    var riskLines = [];
+    if (!th.items.length) {
+      riskLines.push(line('dato', 'Sin riesgo inmediato: con esta mesa ' + nextName + ' no puede capturar nada.'));
+    } else if (th.certainByRonda) {
+      riskLines.push(line('aviso', 'Riesgo seguro por ronda anunciada: ' + nextName + ' tiene ' + th.certainRanks.map(lab).join(' o ') + ' (' + th.items[0].text + ').'));
+    } else if (prof === 'beginner') {
+      if (plan.type === 'bota') {
+        var pSame = AI.pHasRank(view, kn, next, card.rank, true);
+        var expLabel = pSame >= 0.4 ? 'alto' : (pSame >= 0.2 ? 'medio' : 'bajo');
+        riskLines.push(line('aviso', 'Riesgo ' + expLabel + ' de que ' + nextName + ' te haga caída (+2): quedan ' + kn.unseen[card.rank] + ' copias de ' + lab(card.rank) + ' sin ver.'));
+      }
+      riskLines.push(line('consejo', nextName + ' podría capturar si tiene: ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join(' o ') + '.'));
+    } else {
+      if (plan.type === 'bota') {
+        var pSameAdv = AI.pHasRank(view, kn, next, card.rank, true);
+        riskLines.push(line('prob', 'Si botas ' + lab(card.rank) + ': Estimación ~' + pct(pSameAdv) + ' de caída (+2) para ' + nextName + ' (quedan ' + kn.unseen[card.rank] + ' de 4 sin ver).'));
+      }
+      riskLines.push(line('prob', 'Estimación: ~' + pct(th.pAny) + ' de que ' + nextName + ' capture algo (p. ej. ' + th.items.slice(0, 2).map(function (i) { return i.text; }).join('; ') + ').'));
+      if (prof === 'advanced') {
+        riskLines.push(line('supuesto', 'Bajo muestra uniforme entre sus ' + th.hand + ' cartas y ' + kn.pool + ' desconocidas.'));
+      }
+    }
+
+    return {
+      ok: true, type: plan.type,
+      gainLines: gainLines.slice(0, 4),
+      riskLines: riskLines.slice(0, 3),
+      tableAfterRanks: plan.tableAfter.map(function (e) { return e.rank; }),
+      capturedTeamBefore: capBefore,
+      capturedTeamAfter: capAfter,
+      cartonApplies: cartonOn,
+      certainByRonda: th.certainByRonda,
+      riskProb: th.pAny
+    };
+  }
+
+  /** Preguntas 2 y 3: ¿Qué me recomiendas? + ¿Por qué? + contraste con alternativas. */
+  function recommend(view, profile, stage) {
+    var prof = normalizeProfile(profile);
+    var stg = stage || 2;
+    if (stg <= 1) return hint(view, 1);
+    var evalLevel = prof === 'beginner' ? 'medium' : 'strong';
+    var list = AI.evaluate(view, evalLevel);
+    if (!list.length) return null;
+    var top = list[0];
+    var alts = list.slice(1, 3).map(function (alt) {
+      return { label: alt.text, whyWorse: whyDiff(alt, top, view), gap: top.score - alt.score };
+    });
+    var why = reasonsOf(top, view);
+    return {
+      level: 2,
+      profile: prof,
+      action: top.action,
+      text: top.text,
+      cardUid: top.action.uid,
+      targetUids: top.raw.tableTaken.slice(),
+      ladderUids: top.raw.ladderUids.slice(),
+      why: why,
+      reasons: why,
+      preview: previewDecision(view, top.action.uid, top.action, prof),
+      alternatives: alts
+    };
+  }
+
+  var RULE_CARDS = [
+    { id: 'igualdad', title: 'Igualdad', summary: 'Una carta tuya recoge una carta del mismo valor en la mesa.', example: 'Tu 6 captura un 6 en la mesa. Si hay dos 6, solo te llevas uno.' },
+    { id: 'suma', title: 'Suma (2 cartas)', summary: 'Una carta numérica recoge exactamente dos cartas numéricas que sumen su valor.', example: 'Tu 7 captura 3 + 4. No se permiten sumas de 3 cartas.' },
+    { id: 'as_uno', title: 'El As vale 1', summary: 'El As (A) siempre vale 1 tanto en igualdad como en sumas.', example: 'Un 6 puede capturar 5 + A (5 + 1 = 6).' },
+    { id: 'figuras_no_suman', title: 'Figuras (J, Q, K)', summary: 'Las letras no tienen valor numérico: no participan en sumas.', example: 'J, Q y K solo capturan por igualdad o al continuar una escalera.' },
+    { id: 'escalera_salto_7_j', title: 'Escalera y salto 7 → J', summary: 'Tras capturar, puedes recoger cartas consecutivas superiores en orden A-2-3-4-5-6-7-J-Q-K.', example: 'Si capturas un 6 con 7, J y Q en mesa, puedes seguir recogiendo 7 → J → Q (o parar antes).' },
+    { id: 'caida', title: 'Caída (+2)', summary: 'Capturar por igualdad la carta que el rival acaba de botar suma +2 puntos.', example: 'Solo vale sobre la carta recién botada por un rival, nunca por suma ni sobre una carta vieja.' },
+    { id: 'limpia', title: 'Limpia (+2)', summary: 'Si tras capturar (y tu escalera) la mesa queda vacía, ganas +2 puntos.', example: 'Botar sobre mesa vacía no da puntos: hay que capturar la última carta.' },
+    { id: 'caida_limpia_total2', title: 'Caída + Limpia = +2', summary: 'Si haces caída y además dejas la mesa vacía en la misma jugada, el total es +2 (no +4).', example: 'En este reglamento ambos premios combinados suman 2 puntos en total.' },
+    { id: 'ronda', title: 'Ronda (+2 o victoria)', summary: 'Tres cartas iguales al repartir suman +2 (cuatro iguales ganan al instante).', example: 'Quien anuncia ronda debe jugar una carta de ese valor en su primer turno.' },
+    { id: 'castigo', title: 'Castigo de ronda (+10)', summary: 'Si el rival inmediato captura por igualdad la carta recién botada de tu ronda, cobra +10.', example: 'El castigo reemplaza caída y limpia (+10 en total) y vence tras un turno.' },
+    { id: 'carton_umbral_20', title: 'Cartón (20+ cartas)', summary: 'Al terminar la mano, cada equipo con 20 o más cartas capturadas gana puntos extra.', example: '20 cartas = +6; 21–22 = +8; 23–24 = +10… Las cartas sobrantes en mesa no cuentan.' },
+    { id: 'regla_30', title: 'Umbral de 30 puntos', summary: 'Al llegar a 30 puntos o más, tu equipo deja de generar puntos por cartón.', example: 'Desde 30 puntos la partida se decide con caídas, limpias, rondas o castigo.' },
+    { id: 'regla_38', title: 'Regla de 38 puntos', summary: 'Con 38 o más puntos, limpia, ronda ordinaria y cartón no suman: solo caída o castigo ganan.', example: 'En 38 busca siempre provocar o aprovechar una caída (+2).' },
+    { id: 'perros', title: 'Perros del marcador', summary: 'Son fichas tradicionales para llevar el puntaje: no se juegan en la mesa.', example: 'Cada perro visible vale 2 puntos; al llegar a 10 se voltea uno de 10 y se devuelven los otros.' }
+  ];
+
+  /** Enseñanza situacional: elige una micro-lección relevante aún no vista. */
+  function detectRuleMoments(view, context, seen) {
+    seen = seen || {};
+    context = context || {};
+    var cardMap = {};
+    RULE_CARDS.forEach(function (rc) { cardMap[rc.id] = rc; });
+    var order = [];
+    var le = context.lastEntry;
+    if (le && le.events) {
+      if (le.events.castigo) order.push('castigo');
+      if (le.events.caida && le.events.limpia) order.push('caida_limpia_total2');
+      if (le.events.caida) order.push('caida');
+      if (le.events.limpia) order.push('limpia');
+    }
+    if (context.handResult) order.push('carton_umbral_20');
+    var myScore = view && view.scores ? view.scores[view.team] : 0;
+    if (myScore >= R.GUARD_38) order.push('regla_38');
+    else if (myScore >= R.CARTON_CUTOFF) order.push('regla_30');
+    if (view && view.forcedRank) order.push('ronda');
+    if (view && view.castigoWatch) order.push('castigo');
+
+    var opts = context.options || [];
+    if (opts.some(function (o) { return o.tags && o.tags.indexOf('CAÍDA +2') >= 0; })) order.push('caida');
+    if (opts.some(function (o) { return o.directLimpia || o.ladderLimpia; })) order.push('limpia');
+    if (opts.some(function (o) { return o.ladder && o.ladder.length && (o.ladder.indexOf('J') >= 0); })) order.push('escalera_salto_7_j');
+    if (opts.some(function (o) { return o.kind === 'suma' && o.takes && o.takes.indexOf('A') >= 0; })) order.push('as_uno');
+    if (opts.some(function (o) { return o.kind === 'suma'; })) order.push('suma');
+    if (opts.some(function (o) { return o.kind === 'igualdad'; })) order.push('igualdad');
+
+    if (view && view.hand) {
+      if (view.hand.some(function (c) { return c.rank === 'A'; })) order.push('as_uno');
+      if (view.hand.some(function (c) { return R.isFace(c.rank); }) && view.table.some(function (e) { return R.isNumeric(e.rank); })) order.push('figuras_no_suman');
+    }
+    if (myScore >= 2 || (view && view.scores && view.scores.B >= 2)) order.push('perros');
+
+    for (var i = 0; i < order.length; i++) {
+      var id = order[i];
+      if (!seen[id] && cardMap[id]) return cardMap[id];
+    }
+    return null;
+  }
+
+  /** Explicación didáctica de fin de mano y cálculo del cartón. */
+  function explainHandEnd(handResult, players, profile) {
+    if (!handResult) return null;
+    var prof = normalizeProfile(profile);
+    var pMap = {};
+    (players || []).forEach(function (p) { pMap[p.id] = p; });
+    var lines = [];
+
+    function teamStatusText(t, label) {
+      var n = handResult.cards[t] || 0;
+      var before = handResult.scoresBefore[t] || 0;
+      var pts = handResult.carton[t] || 0;
+      var st = handResult.cartonStatus && handResult.cartonStatus[t];
+      if (st === 'awarded') return label + ': ' + n + ' cartas → +' + pts + ' pts de cartón (6 + ' + (n - 20) + ( (6 + n - 20) % 2 ? ' redondeado al par superior' : '' ) + ').';
+      if (st === 'cutoff30') return label + ': ' + n + ' cartas, pero tenía ' + before + ' pts (desde 30 ya no hay cartón).';
+      if (st === 'regla38') return label + ': en ' + before + ' pts el cartón queda bloqueado por regla de 38.';
+      return label + ': ' + n + ' cartas (< 20 necesarias para cartón) → +0 pts.';
+    }
+
+    lines.push(line('dato', teamStatusText('A', 'Tu equipo')));
+    lines.push(line('dato', teamStatusText('B', 'Rivales')));
+    if (handResult.leftover > 0) {
+      lines.push(line('dato', 'Quedaron ' + handResult.leftover + ' carta(s) sobre la mesa (' + handResult.leftoverRanks.map(lab).join(', ') + '): no suman a ningún equipo.'));
+    }
+
+    var evA = handResult.events && handResult.events.A ? handResult.events.A : {};
+    var evB = handResult.events && handResult.events.B ? handResult.events.B : {};
+    var evText = [];
+    if (evA.caida || evB.caida) evText.push('Caídas: Tú ' + (evA.caida || 0) + ' · Rival ' + (evB.caida || 0));
+    if (evA.limpia || evB.limpia) evText.push('Limpias: Tú ' + (evA.limpia || 0) + ' · Rival ' + (evB.limpia || 0));
+    if (evA.ronda || evB.ronda) evText.push('Rondas: Tú ' + (evA.ronda || 0) + ' · Rival ' + (evB.ronda || 0));
+    if (evA.castigo || evB.castigo) evText.push('Castigos: Tú ' + (evA.castigo || 0) + ' · Rival ' + (evB.castigo || 0));
+    if (evText.length) lines.push(line('dato', 'Eventos de la mano: ' + evText.join(' | ') + '.'));
+
+    var myAfter = handResult.scoresAfter ? handResult.scoresAfter.A : 0;
+    var takeaway = '';
+    if (myAfter >= R.GUARD_38) takeaway = 'Ya estás en ' + myAfter + ' puntos: en la próxima mano solo una caída (o castigo / 4 iguales) te dará la victoria.';
+    else if (myAfter >= R.CARTON_CUTOFF) takeaway = 'Superaste los 30 puntos: en la siguiente mano enfócate en caídas y limpias, ya no necesitas perseguir las 20 cartas.';
+    else if ((handResult.cards.A || 0) >= 16 && (handResult.cards.A || 0) < 20) takeaway = 'Estuviste cerca del cartón (' + handResult.cards.A + '/20). Aprovechar sumas y escaleras ayuda a cruzar ese umbral.';
+    else if (prof === 'beginner') takeaway = 'Cada nueva mano baraja de nuevo las 40 cartas y rota quién reparte.';
+    else takeaway = 'Se barajan de nuevo las 40 cartas; recuerda observar qué valores ya salieron al inicio del siguiente reparto.';
+
+    var byPlayer = [];
+    Object.keys(handResult.cardsByPlayer || {}).forEach(function (pid) {
+      byPlayer.push({ id: pid, name: pMap[pid] ? pMap[pid].name : pid, team: pMap[pid] ? pMap[pid].team : 'A', cards: handResult.cardsByPlayer[pid] });
+    });
+
+    return {
+      hand: handResult.hand,
+      title: 'Resumen de la mano ' + handResult.hand,
+      lines: lines,
+      takeaway: takeaway,
+      byPlayer: byPlayer
     };
   }
 
@@ -571,6 +1005,10 @@
     // pedagógico
     TOPICS: TOPICS, describeOptions: describeOptions, previewFacts: previewFacts, reflect: reflect,
     inferences: inferences, memoryInsights: memoryInsights, situation: situation, lesson: lesson, LESSONS: LESSONS,
-    hint: hint, evaluatePlay: evaluatePlay, readPlay: readPlay, threats: threats
+    hint: hint, evaluatePlay: evaluatePlay, readPlay: readPlay, threats: threats,
+    // contextual por perfil
+    PROFILES: PROFILES, normalizeProfile: normalizeProfile,
+    summarizeHand: summarizeHand, previewDecision: previewDecision, recommend: recommend,
+    RULE_CARDS: RULE_CARDS, detectRuleMoments: detectRuleMoments, explainHandEnd: explainHandEnd
   };
 });

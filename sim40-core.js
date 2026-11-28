@@ -431,8 +431,8 @@
                     </span>
                   `}
                 </div>
-                <p class="text-[10px] text-gray-500 mt-1.5 leading-tight" title="Se requiere la carta superior de la mesa y reglas de captura validadas">
-                  Captura por escalera: sin calcular (faltan datos de mesa y validación de reglas).
+                <p class="text-[10px] text-gray-500 mt-1.5 leading-tight" title="Se requiere la carta superior de la mesa y reglas de captura">
+                  Captura por escalera: no calculada aquí (disponible en el Entrenador).
                 </p>
               </div>
             </div>
