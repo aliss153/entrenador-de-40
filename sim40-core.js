@@ -1,20 +1,19 @@
-
-    /**
-     * Definición de los 10 valores del 40 ecuatoriano con su sistema nemotécnico
-     * (As a 7, J, Q, K — 4 copias por valor = 40 cartas)
-     */
-    const CARD_RANKS = [
-      { id: 'A',  label: 'As', nextRank: '2',  isFace: false, mnemonicIcon: '🕯️', mnemonicName: 'Vela',     mnemonicHint: '1 vela encendida' },
-      { id: '2',  label: '2',  nextRank: '3',  isFace: false, mnemonicIcon: '🦆', mnemonicName: 'Pato',     mnemonicHint: 'Cuello de pato' },
-      { id: '3',  label: '3',  nextRank: '4',  isFace: false, mnemonicIcon: '🔱', mnemonicName: 'Tridente', mnemonicHint: '3 puntas' },
-      { id: '4',  label: '4',  nextRank: '5',  isFace: false, mnemonicIcon: '⛵', mnemonicName: 'Velero',   mnemonicHint: 'Vela triangular' },
-      { id: '5',  label: '5',  nextRank: '6',  isFace: false, mnemonicIcon: '🪝', mnemonicName: 'Garfio',   mnemonicHint: 'Garfio pirata' },
-      { id: '6',  label: '6',  nextRank: '7',  isFace: false, mnemonicIcon: '🪈', mnemonicName: 'Silbato',  mnemonicHint: 'Silbato redondo' },
-      { id: '7',  label: '7',  nextRank: 'J',  isFace: false, mnemonicIcon: '🪓', mnemonicName: 'Hacha',    mnemonicHint: '¡Salta a la J!' },
-      { id: 'J',  label: 'J',  nextRank: 'Q',  isFace: true,  mnemonicIcon: '🎣', mnemonicName: 'Anzuelo',  mnemonicHint: 'Orden mostrado: 7 → J → Q' },
-      { id: 'Q',  label: 'Q',  nextRank: 'K',  isFace: true,  mnemonicIcon: '🔍', mnemonicName: 'Lupa',     mnemonicHint: 'Orden mostrado: J → Q → K' },
-      { id: 'K',  label: 'K',  nextRank: null, isFace: true,  mnemonicIcon: '👑', mnemonicName: 'Corona',   mnemonicHint: 'Tope del orden mostrado' }
-    ];
+/**
+ * sim40-core.js — CALCULADORA DE PROBABILIDADES (interfaz) + ADAPTADOR Sim40.
+ *
+ * Requiere, cargados antes y en este orden:
+ *   prob40.js, rules40.js, game40.js, ai40.js
+ *
+ * 1) Calculadora: se conserva tal cual (estado, render y funciones globales
+ *    addSeen, removeSeen, addInHand, removeInHand, playFromMyHand, resetRank,
+ *    resetRankWithWarning, setGameMode, updateNextOppCards, setHandPhase,
+ *    toggleMnemonics, clearMyHandOnly, nextHandDeal, resetAll...). Sus
+ *    funciones matemáticas (CARD_RANKS, combinations, calcAtLeastOneProb,
+ *    formatProb) viven ahora en prob40.js y siguen siendo globales.
+ * 2) Sim40: adaptador de compatibilidad con la API antigua (start, setMode,
+ *    playCard, undo, syncCounter, ...) construido sobre el motor nuevo
+ *    (game40.js). La interfaz completa es entrenador_40_ecuatoriano.html.
+ */
 
     // Estado central de la aplicación
     let state = {
@@ -31,50 +30,6 @@
       CARD_RANKS.forEach(rank => {
         state.counts[rank.id] = { seen: 0, inHand: 0 };
       });
-    }
-
-    /**
-     * Cálculo combinatorio exacto: C(n, k)
-     */
-    function combinations(n, k) {
-      if (k < 0 || k > n) return 0;
-      if (k === 0 || k === n) return 1;
-      if (k > n / 2) k = n - k;
-      let res = 1;
-      for (let i = 1; i <= k; i++) {
-        res = (res * (n - i + 1)) / i;
-      }
-      return res;
-    }
-
-    /**
-     * Probabilidad hipergeométrica de que un jugador con `handSize` cartas
-     * tenga AL MENOS 1 copia de un valor del cual quedan `remainingCopies`
-     * dentro de un universo total de `unseenPool` cartas desconocidas.
-     * P(X >= 1) = 1 - C(N - K, n) / C(N, n)
-     */
-    function calcAtLeastOneProb(unseenPool, remainingCopies, handSize) {
-      if (remainingCopies <= 0 || handSize <= 0 || unseenPool <= 0) return 0;
-      if (remainingCopies >= unseenPool) return 100;
-      if (handSize > unseenPool) handSize = unseenPool;
-
-      const nonTargetCards = unseenPool - remainingCopies;
-      if (handSize > nonTargetCards) return 100;
-
-      const waysWithZero = combinations(nonTargetCards, handSize);
-      const totalWays = combinations(unseenPool, handSize);
-      if (totalWays === 0) return 0;
-
-      const probAtLeastOne = (1 - waysWithZero / totalWays) * 100;
-      return Math.min(100, Math.max(0, probAtLeastOne));
-    }
-
-    /**
-     * Formato de porcentaje que evita mostrar "0%" cuando la probabilidad es positiva.
-     */
-    function formatProb(p) {
-      if (p > 0 && p < 1) return p.toFixed(1) + '%';
-      return p.toFixed(0) + '%';
     }
 
     /**
@@ -598,462 +553,78 @@
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('load', initCalculatorIfPresent);
     }
-  
+
 
     /* ============================================================
-       SIMULADOR LOCAL — motor de juego, reglas e IA básica
-       Se añade sin sustituir la calculadora anterior.
+       ADAPTADOR Sim40 — compatibilidad con la API antigua.
+       Usa el motor nuevo (game40.js + ai40.js). Modos: 'solo' = 1 vs 1,
+       'team' = 2 vs 2 con tu compañero en el mismo dispositivo.
+       El modo «YO vs 3 PC» ya no existe.
        ============================================================ */
     (function () {
       'use strict';
 
-      const RANKS = CARD_RANKS.map(r => r.id);
-      const LOC = Object.freeze({
-        DECK: 'DECK',
-        HAND: 'PLAYER_HAND',
-        TABLE: 'TABLE',
-        CAPTURED: 'CAPTURED'
-      });
+      const G = window.Game40;
+      const RU = window.Rules40;
+      const LOC = Object.freeze({ DECK: 'DECK', HAND: 'HAND', TABLE: 'TABLE', CAPTURED: 'CAPTURED' });
 
-      // Puntos pendientes: valores provisionales explícitos, NO reglas oficiales.
+      // Reglas confirmadas (informativo; ya no hay valores «provisionales»).
       const RULES = {
-        firstDealCards: 5,
-        secondDealCards: 5,
-        drawAfterPlay: false,
-        drawAfterCapture: false,
-        equalityScope: 'any-table',
-        ladderMinimumLength: 2,
-        capturePrecedence: 'largest',
-        ambiguousChoice: 'first',
-        secondDealSource: 'deck-only',
-        aiAssumesCapturesVisible: true,
-        victoryRule: 'pending'
+        firstDealCards: 5, secondDealCards: 5,
+        dealsPerHand: { '1v1': 4, '2v2': 2 },
+        captures: ['igualdad', 'suma de dos cartas (A=1)', 'escalera opcional'],
+        scoring: ['caída +2', 'limpia +2', 'caída+limpia = +2', 'ronda +2', 'castigo +10', 'cartón', 'regla de 38'],
+        victoryRule: 'implemented'
       };
-
       const RULE_NOTE =
-        'Sin robo automático (configurable); igualdad captura la carta del mismo valor ' +
-        '(opción de capturar toda la mesa); precedencia provisional por captura más grande, ' +
-        'que cumple el ejemplo confirmado 7 contra 7-J-Q-K; alternativas registradas en historial; ' +
-        'segundo reparto usa solo el mazo restante y conserva capturas y cartas de la primera mano; ' +
-        'capturas visibles para la IA; ganador/puntaje pendiente de regla oficial.';
+        'Reglas confirmadas: igualdad, suma de dos cartas (A vale 1) y escalera opcional; caída, limpia (caída + limpia = +2), ' +
+        'ronda y castigo, cartón por cartas capturadas, regla de 38 y victoria a 40. En esta mini-versión la jugada se resuelve ' +
+        'con la mejor captura automática: usa el Entrenador completo para elegir capturas y escalera.';
 
-      let S = null;
+      let G1 = null;          // partida actual
       let mode = 'solo';
       let paused = false;
-      let rngState = 20241127;
-      let undoStack = [];
       let aiDelay = 320;
       let handoffFor = 'yo';
+      let timer = null;
 
       const el = id => document.getElementById(id);
-      const byUid = uid => S.cards.find(c => c.uid === uid);
-      const clone = obj => JSON.parse(JSON.stringify(obj));
-      const hyper = (N, K, n) => (typeof calcAtLeastOneProb === 'function')
-        ? calcAtLeastOneProb(N, K, n)
-        : 0;
+      const modeId = () => (mode === 'team' ? '2v2' : '1v1');
+      const modeName = () => (mode === 'team' ? 'YO + COMPA vs 2 RIVALES' : 'YO vs RIVAL');
+      const cur = () => (G1 ? G1.currentPlayer() : null);
 
-      function seedRand(seed) { rngState = (seed >>> 0) || 1; }
-      function rand() {
-        rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
-        return rngState / 4294967296;
-      }
-      function shuffle(arr) {
-        for (let i = arr.length - 1; i > 0; i--) {
-          const j = Math.floor(rand() * (i + 1));
-          const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
-        }
-        return arr;
-      }
+      function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
 
-      function makePlayers(kind) {
-        const base = [
-          { id: 'yo', name: 'YO', human: true, team: 'A', seat: 1 },
-          { id: 'pc1', name: 'PC 1', human: false, team: 'B', seat: 2 }
-        ];
-        if (kind === 'team') {
-          base.push({ id: 'compa', name: 'MI COMPA', human: true, team: 'A', seat: 3 });
-          base.push({ id: 'pc2', name: 'PC 2', human: false, team: 'B', seat: 4 });
-        } else {
-          base.push({ id: 'pc2', name: 'PC 2', human: false, team: 'B', seat: 3 });
-          base.push({ id: 'pc3', name: 'PC 3', human: false, team: 'B', seat: 4 });
-        }
-        return base;
-      }
-
-      function buildDeck() {
-        const cards = [];
-        RANKS.forEach(rank => {
-          for (let n = 1; n <= 4; n++) {
-            cards.push({ uid: rank + '-' + n, rank, location: LOC.DECK, owner: null, capturedBy: null });
-          }
-        });
-        return cards;
-      }
-
-      function handOf(playerId) {
-        return S ? S.cards.filter(c => c.location === LOC.HAND && c.owner === playerId) : [];
-      }
-      function currentPlayer() {
-        return S ? S.players[S.turn] : null;
-      }
-      function nextPlayerId(viewerId) {
-        if (!S) return viewerId;
-        const i = S.players.findIndex(p => p.id === viewerId);
-        return S.players[(i + 1) % S.players.length].id;
-      }
-      function addLog(msg) {
-        if (!S) return;
-        S.log.push({ n: S.log.length + 1, msg });
-      }
-      function pushUndo(label) {
-        undoStack.push({
-          label,
-          snap: { S: clone(S), rngState, mode, paused }
-        });
-        if (undoStack.length > 50) undoStack.shift();
-      }
-
-      function snapshotState() {
-        if (!S) return null;
-        const copy = clone(S);
-        copy.timeline = [];
-        return copy;
-      }
-
-      function emitChange(entry) {
-        if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
-        try {
-          const detail = { event: entry || null, length: S ? S.timeline.length : 0 };
-          if (typeof CustomEvent === 'function') {
-            window.dispatchEvent(new CustomEvent('sim40:change', { detail }));
-          } else {
-            window.dispatchEvent(new Event('sim40:change'));
-          }
-        } catch (e) { /* entorno sin eventos */ }
-      }
-
-      function draw(player, n) {
-        for (let i = 0; i < n; i++) {
-          const uid = S.deck.shift();
-          if (!uid) break;
-          const c = byUid(uid);
-          c.location = LOC.HAND;
-          c.owner = player.id;
-        }
-      }
-
-      function deal(n) {
-        S.players.forEach(p => draw(p, n));
-      }
-
-      function tableEntries() {
-        if (!S) return [];
-        return S.table.map(uid => {
-          const c = byUid(uid);
-          return { uid, rank: c ? c.rank : null };
-        });
-      }
-
-      // Detección pura: recibe (rank de carta jugada, cartas visibles en mesa).
-      // No consulta manos ajenas.
-      function detectCaptures(rank, table) {
-        const opts = [];
-        if (RULES.equalityScope === 'whole-table') {
-          if (table.length && table[table.length - 1].rank === rank) {
-            opts.push({ type: 'igualdad', uids: table.map(e => e.uid), size: table.length });
-          }
-        } else {
-          table.forEach((e, i) => {
-            if (e.rank !== rank) return;
-            const uids = RULES.equalityScope === 'whole-table'
-              ? table.map(x => x.uid)
-              : [e.uid];
-            opts.push({ type: 'igualdad', uids, size: uids.length, index: i });
-          });
-        }
-
-        for (let start = 0; start < table.length; start++) {
-          const suffix = table.slice(start);
-          if (suffix.length < RULES.ladderMinimumLength) continue;
-          if (suffix[0].rank !== rank) continue;
-          let ok = true;
-          for (let i = 1; i < suffix.length; i++) {
-            if (RANKS.indexOf(suffix[i].rank) !== RANKS.indexOf(suffix[i - 1].rank) + 1) {
-              ok = false;
-              break;
-            }
-          }
-          if (ok) {
-            opts.push({ type: 'escalera', uids: suffix.map(e => e.uid), size: suffix.length, start });
-          }
-        }
-
-        const seen = new Set();
-        return opts.filter(o => {
-          const key = o.type + '|' + o.uids.join(',');
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      }
-
-      function resolveCapture(options, player, rank) {
-        if (options.length === 1) return options[0];
-        const ordered = options.slice().sort((a, b) => {
-          if (RULES.capturePrecedence === 'equality-first') {
-            const pa = a.type === 'igualdad' ? 0 : 1;
-            const pb = b.type === 'igualdad' ? 0 : 1;
-            if (pa !== pb) return pa - pb;
-          } else if (RULES.capturePrecedence === 'ladder-first') {
-            const pa = a.type === 'escalera' ? 0 : 1;
-            const pb = b.type === 'escalera' ? 0 : 1;
-            if (pa !== pb) return pa - pb;
-          }
-          return b.size - a.size || (a.type === 'igualdad' ? -1 : 1);
-        });
-        addLog(
-          'Ambigüedad con ' + rank + ': alternativas [' +
-          options.map(o => o.type + '(' + o.size + ')').join(', ') +
-          ']. Aplicada configuración provisional (' + RULES.capturePrecedence + ').'
-        );
-        return ordered[0];
+      function scheduleAI() {
+        clearTimer();
+        if (!G1 || paused) return;
+        const S = G1.getState();
+        const p = cur();
+        if (S.phase !== 'playing' || !p || p.human) return;
+        timer = setTimeout(function () {
+          timer = null;
+          if (!G1 || paused) return;
+          G1.aiMove();
+          renderSim();
+          scheduleAI();
+        }, aiDelay);
       }
 
       function validate() {
-        const errors = [];
-        if (!S) return { ok: false, errors: ['Sin partida inicializada'] };
-        if (S.cards.length !== 40) errors.push('El registro no tiene 40 cartas');
-        const uids = new Set();
-        const rankCount = {};
-        RANKS.forEach(r => { rankCount[r] = 0; });
-        S.cards.forEach(c => {
-          if (uids.has(c.uid)) errors.push('UID duplicado: ' + c.uid);
-          uids.add(c.uid);
-          rankCount[c.rank] = (rankCount[c.rank] || 0) + 1;
-          if (!Object.values(LOC).includes(c.location)) errors.push('Ubicación inválida: ' + c.uid);
-          if (c.location === LOC.HAND && !c.owner) errors.push('Mano sin dueño: ' + c.uid);
-          if (c.location === LOC.CAPTURED && !c.owner) errors.push('Captura sin dueño: ' + c.uid);
-          if (c.location === LOC.DECK && c.owner) errors.push('Carta en mazo con dueño: ' + c.uid);
-        });
-        RANKS.forEach(r => {
-          if (rankCount[r] !== 4) errors.push('El valor ' + r + ' tiene ' + rankCount[r] + ' copias');
-        });
-        S.table.forEach(uid => {
-          const c = byUid(uid);
-          if (!c || c.location !== LOC.TABLE) errors.push('Carta de mesa inconsistente: ' + uid);
-        });
-        const deckUids = new Set(S.deck);
-        if (deckUids.size !== S.deck.length) errors.push('Mazo con duplicados');
-        S.deck.forEach(uid => {
-          const c = byUid(uid);
-          if (!c || c.location !== LOC.DECK) errors.push('Carta del mazo inconsistente: ' + uid);
-        });
-        return { ok: errors.length === 0, errors };
+        if (!G1) return { ok: false, errors: ['Sin partida inicializada'] };
+        return G1.validate();
       }
 
-      function prepareSecondDeal() {
-        addLog('Primera mano completada. Preparando segundo reparto.');
-        const need = RULES.secondDealCards * S.players.length;
-        if (S.deck.length < need && RULES.drawAfterPlay) {
-          const tableUids = S.table.splice(0);
-          tableUids.forEach(uid => {
-            const c = byUid(uid);
-            c.location = LOC.DECK;
-            c.owner = null;
-            c.capturedBy = null;
-            S.deck.push(uid);
-          });
-          shuffle(S.deck);
-          addLog('Configuración con robo activo: se reciclan cartas de mesa para completar el reparto (provisional). Las capturas NO se reciclan.');
-        }
-        if (S.deck.length < need) {
-          addLog('ERROR: mazo insuficiente para el segundo reparto. La partida se detiene sin borrar cartas.');
-          S.finished = true;
-          paused = true;
-          return;
-        }
-        S.players.forEach(p => draw(p, RULES.secondDealCards));
-        S.phase = 2;
-        S.repacks++;
-        addLog('Segundo reparto: ' + RULES.secondDealCards + ' cartas por jugador desde el mazo restante. Capturas y cartas previas conservadas.');
+      function fmtCard(rank) {
+        return '<span class="px-1.5 py-0.5 rounded bg-white text-gray-950 font-extrabold">' + rank + '</span>';
       }
-
-      function finish() {
-        S.finished = true;
-        paused = true;
-        const resumen = S.players.map(p =>
-          p.name + '=' + S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === p.id).length
-        ).join(', ');
-        addLog('Operaciones de reparto completadas. Capturas: ' + resumen + '. Puntaje/victoria pendiente de regla oficial.');
-      }
-
-      function checkPhase() {
-        const allEmpty = S.players.every(p => handOf(p.id).length === 0);
-        if (S.phase === 1 && allEmpty) {
-          prepareSecondDeal();
-        } else if (S.phase === 2 && allEmpty) {
-          finish();
-        }
-      }
-
-      function advanceTurn() {
-        S.turn = (S.turn + 1) % S.players.length;
-      }
-
-      function performPlay(player, uid, label) {
-        if (!S || paused || S.finished) return false;
-        const card = byUid(uid);
-        if (!card || card.location !== LOC.HAND || card.owner !== player.id) return false;
-
-        pushUndo(label || player.name + ' juega ' + card.rank);
-        const options = detectCaptures(card.rank, tableEntries());
-        const before = {
-          table: S.table.slice(),
-          captured: S.cards.filter(c => c.location === LOC.CAPTURED).map(c => ({ uid: c.uid, rank: c.rank, owner: c.owner })),
-          handCounts: S.players.reduce((o, p) => { o[p.id] = handOf(p.id).length; return o; }, {}),
-          turn: currentPlayer().id,
-          phase: S.phase,
-          repacks: S.repacks
-        };
-        const detail = {
-          actor: player.name,
-          actorId: player.id,
-          handCardsBefore: handOf(player.id).map(c => ({ uid: c.uid, rank: c.rank })),
-          tableBeforeCards: tableEntries(),
-          rank: card.rank,
-          playedUid: uid,
-          alternatives: options.map(o => ({ type: o.type, size: o.size, uids: o.uids.slice() })),
-          chosen: null,
-          capturedUids: []
-        };
-
-        if (!options.length) {
-          card.location = LOC.TABLE;
-          card.owner = null;
-          S.table.push(uid);
-          addLog(player.name + ' bota ' + card.rank + ' a la mesa.');
-        } else {
-          const chosen = resolveCapture(options, player, card.rank);
-          const capturedUids = [uid].concat(chosen.uids);
-          chosen.uids.forEach(u => {
-            const idx = S.table.indexOf(u);
-            if (idx >= 0) S.table.splice(idx, 1);
-          });
-          capturedUids.forEach(u => {
-            const c = byUid(u);
-            c.location = LOC.CAPTURED;
-            c.owner = player.id;
-            c.capturedBy = { player: player.name, type: chosen.type, phase: S.phase };
-          });
-          detail.chosen = { type: chosen.type, size: chosen.size, uids: chosen.uids.slice() };
-          detail.capturedUids = capturedUids.slice();
-          addLog(
-            player.name + ' captura ' + capturedUids.length + ' carta(s) [' +
-            capturedUids.map(u => byUid(u).rank).join('-') + '] por ' + chosen.type + '.'
-          );
-        }
-
-        if (RULES.drawAfterPlay && S.deck.length) draw(player, 1);
-        checkPhase();
-        if (!S.finished) advanceTurn();
-
-        detail.index = S.timeline.length + 1;
-        detail.tableBefore = before.table;
-        detail.tableAfterCards = tableEntries();
-        detail.tableAfter = S.table.slice();
-        detail.capturedBefore = before.captured;
-        detail.capturedAfter = S.cards.filter(c => c.location === LOC.CAPTURED).map(c => ({ uid: c.uid, rank: c.rank, owner: c.owner }));
-        detail.handCountsBefore = before.handCounts;
-        detail.handCountsAfter = S.players.reduce((o, p) => { o[p.id] = handOf(p.id).length; return o; }, {});
-        detail.turnBefore = before.turn;
-        detail.turnAfter = currentPlayer().id;
-        detail.phaseBefore = before.phase;
-        detail.phaseAfter = S.phase;
-        detail.repacksAfter = S.repacks;
-        detail.finished = S.finished;
-        detail.log = S.log.length ? S.log[S.log.length - 1].msg : '';
-        detail.snap = snapshotState();
-        S.timeline.push(detail);
-
-        renderSim();
-        emitChange(detail);
-        scheduleAI();
-        return true;
-      }
-
-      function buildView(viewerId) {
-        const own = S.cards
-          .filter(c => c.location === LOC.HAND && c.owner === viewerId)
-          .map(c => ({ uid: c.uid, rank: c.rank }));
-        const table = tableEntries().map(e => ({ uid: e.uid, rank: e.rank }));
-        const captured = RULES.aiAssumesCapturesVisible
-          ? S.cards.filter(c => c.location === LOC.CAPTURED)
-            .map(c => ({ uid: c.uid, rank: c.rank, owner: c.owner }))
-          : S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === viewerId)
-            .map(c => ({ uid: c.uid, rank: c.rank, owner: c.owner }));
-        const handCounts = {};
-        S.players.forEach(p => {
-          handCounts[p.id] = S.cards.filter(c => c.location === LOC.HAND && c.owner === p.id).length;
-        });
-        return {
-          viewerId,
-          hand: own,
-          table,
-          captured,
-          deckCount: S.deck.length,
-          handCounts,
-          players: S.players.map(p => ({ id: p.id, name: p.name, human: p.human, team: p.team, seat: p.seat }))
-        };
-      }
-
-      function riskFor(view, rank) {
-        const known = view.hand.concat(view.table, view.captured);
-        const pool = Math.max(0, 40 - known.length);
-        const count = {};
-        known.forEach(c => { count[c.rank] = (count[c.rank] || 0) + 1; });
-        const same = Math.max(0, 4 - (count[rank] || 0));
-        const i = RANKS.indexOf(rank);
-        const next = i >= 0 && i + 1 < RANKS.length ? RANKS[i + 1] : null;
-        const remNext = next ? Math.max(0, 4 - (count[next] || 0)) : 0;
-        const n = view.handCounts[nextPlayerId(view.viewerId)] || 0;
-        return hyper(pool, same, n) + (next ? hyper(pool, remNext, n) : 0);
-      }
-
-      function aiTurn() {
-        if (!S || paused || S.finished) return false;
-        const p = currentPlayer();
-        if (!p || p.human) return false;
-        const view = buildView(p.id);
-        let best = null;
-        view.hand.forEach(card => {
-          const options = detectCaptures(card.rank, view.table);
-          const score = options.length
-            ? 1000 + Math.max.apply(null, options.map(o => o.size)) * 10
-            : -riskFor(view, card.rank);
-          if (!best || score > best.score) best = { card, score };
-        });
-        if (!best) return false;
-        return performPlay(p, best.card.uid, 'IA ' + p.name + ' juega ' + best.card.rank);
-      }
-
-      function scheduleAI() {
-        if (!S || paused || S.finished || currentPlayer().human) return;
-        if (typeof setTimeout === 'function') {
-          setTimeout(() => {
-            if (S && !paused && !S.finished && !currentPlayer().human) aiTurn();
-          }, aiDelay);
-        }
-      }
-
-      function fmtCards(u) { return '<span class="px-1.5 py-0.5 rounded bg-white text-gray-950 font-extrabold">' + byUid(u).rank + '</span>'; }
 
       function renderSim() {
         if (!el('simTable')) return;
         el('simRulesNote').textContent = RULE_NOTE;
-
-        if (!S) {
+        if (!G1) {
           el('simStatus').textContent = 'Sin iniciar';
-          el('simMode').textContent = mode === 'team' ? 'YO + COMPA vs 2 PC' : 'YO vs 3 PC';
+          el('simMode').textContent = modeName();
           el('simPhase').textContent = '—';
           el('simTurn').textContent = '—';
           el('simDeck').textContent = '—';
@@ -1065,169 +636,161 @@
           el('simLog').innerHTML = '';
           return;
         }
-
-        const v = validate();
-        el('simStatus').textContent = paused ? (S.finished ? 'Completada' : 'Pausada') : 'En juego';
-        el('simMode').textContent = mode === 'team' ? 'YO + COMPA vs 2 PC' : 'YO vs 3 PC';
-        el('simPhase').textContent = S.phase + ' / reparto ' + S.repacks;
-        el('simTurn').textContent = currentPlayer().name;
+        const S = G1.getState();
+        const v = G1.validate();
+        const p = cur();
+        el('simStatus').textContent = S.phase === 'finished'
+          ? 'Terminada · gana ' + G1.teamName(S.winner.team)
+          : (paused ? 'Pausada' : 'En juego');
+        el('simMode').textContent = modeName() + ' · ' + S.scores.A + '–' + S.scores.B;
+        el('simPhase').textContent = 'Mano ' + S.hand + ' · reparto ' + S.deal + '/' + S.dealsPerHand;
+        el('simTurn').textContent = p ? p.name : '—';
         el('simDeck').textContent = S.deck.length + ' cartas';
         el('simIntegrity').textContent = v.ok ? '40/40 OK' : 'ERROR: ' + v.errors[0];
         el('simIntegrity').className = 'font-bold ' + (v.ok ? 'text-emerald-300' : 'text-rose-300');
 
-        el('simPlayers').innerHTML = S.players.map(p => {
-          const n = handOf(p.id).length;
-          const cap = S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === p.id).length;
-          const act = currentPlayer().id === p.id ? 'border-emerald-400 bg-emerald-900/40' : 'border-emerald-900/50';
-          const priv = p.human ? '' : ' · mano oculta';
+        el('simPlayers').innerHTML = S.players.map(pl => {
+          const n = G1.hand(pl.id).length;
+          const cap = S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === pl.id).length;
+          const act = p && p.id === pl.id ? 'border-emerald-400 bg-emerald-900/40' : 'border-emerald-900/50';
           return '<div class="rounded-lg border ' + act + ' p-2">' +
-            '<strong class="text-white">' + p.name + '</strong> · ' + (p.human ? 'Humano' : 'PC') +
-            ' · Eq. ' + p.team + ' · Asiento ' + p.seat + '<br>' +
-            '<span class="text-gray-400">mano ' + n + ' · capturas ' + cap + priv + '</span></div>';
+            '<strong class="text-white">' + pl.name + '</strong> · ' + (pl.human ? 'Humano' : 'PC (' + pl.ai + ')') +
+            ' · Eq. ' + pl.team + '<br>' +
+            '<span class="text-gray-400">mano ' + n + ' · capturas ' + cap + (pl.human ? '' : ' · mano oculta') + '</span></div>';
         }).join('');
 
         el('simTable').innerHTML = S.table.length
-          ? S.table.map(fmtCards).join('')
+          ? G1.tableEntries().map(e => fmtCard(e.rank)).join('')
           : '<span class="text-gray-500">Mesa vacía</span>';
 
-        el('simCaptured').innerHTML = S.players.map(p => {
-          const cs = S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === p.id);
-          return '<div><strong class="text-gray-200">' + p.name + ':</strong> ' +
+        el('simCaptured').innerHTML = S.players.map(pl => {
+          const cs = S.cards.filter(c => c.location === LOC.CAPTURED && c.owner === pl.id);
+          return '<div><strong class="text-gray-200">' + pl.name + ':</strong> ' +
             (cs.length ? cs.map(c => c.rank).join(' ') : '—') + '</div>';
         }).join('');
 
-        const cp = currentPlayer();
-        if (cp && cp.human && !paused && !S.finished) {
-          if (handoffFor !== cp.id) {
+        if (p && p.human && !paused && S.phase === 'playing') {
+          if (handoffFor !== p.id) {
             el('simHand').innerHTML =
               '<div class="rounded-lg border border-amber-600/50 bg-amber-950/30 p-3 text-[11px] text-amber-200">' +
-              'Turno privado de <strong>' + cp.name + '</strong>. Entrega el dispositivo y confirma antes de mostrar la mano.' +
+              'Turno privado de <strong>' + p.name + '</strong>. Entrega el dispositivo y confirma antes de mostrar la mano.' +
               '<button onclick="Sim40.revealHand()" class="mt-2 block w-full py-1.5 rounded-lg text-xs font-bold bg-amber-600/30 border border-amber-500/50 hover:bg-amber-600/50 cursor-pointer">Mostrar mi mano</button>' +
               '</div>';
           } else {
-            el('simHand').innerHTML = handOf(cp.id).map(c =>
-              '<button onclick="Sim40.playCard(\'' + c.uid + '\')" class="px-2 py-1 rounded-lg bg-white text-gray-950 font-extrabold text-xs hover:bg-emerald-200 cursor-pointer">' +
+            const legal = G1.legalUids(p.id);
+            el('simHand').innerHTML = G1.hand(p.id).map(c =>
+              '<button ' + (legal.indexOf(c.uid) < 0 ? 'disabled ' : '') + 'onclick="Sim40.playCard(\'' + c.uid + '\')" class="px-2 py-1 rounded-lg bg-white text-gray-950 font-extrabold text-xs hover:bg-emerald-200 disabled:opacity-40 cursor-pointer">' +
               c.rank + '</button>'
             ).join('') || '<span class="text-gray-500">Sin cartas</span>';
           }
         } else {
           el('simHand').innerHTML = '<span class="text-gray-500">' +
-            (S.finished ? 'Partida completada' : 'Turno de ' + (cp ? cp.name : '—')) + '</span>';
+            (S.phase === 'finished' ? 'Partida terminada' : 'Turno de ' + (p ? p.name : '—')) + '</span>';
         }
 
         el('simLog').innerHTML = S.log.slice(-25).reverse().map(l =>
-          '<div><span class="text-gray-500">' + l.n + '.</span> ' + l.msg + '</div>'
+          '<div><span class="text-gray-500">' + l.n + '.</span> ' + l.text + '</div>'
         ).join('') || '<span class="text-gray-500">Sin acciones</span>';
       }
 
-      function setMode(kind) {
-        if (S) {
-          S = null;
-          undoStack = [];
-          paused = false;
-        }
-        mode = kind === 'team' ? 'team' : 'solo';
-        handoffFor = 'yo';
+      function paintModeButtons() {
         const a = el('simModeSoloBtn'), b = el('simModeTeamBtn');
-        if (a && b) {
-          a.className = mode === 'solo'
-            ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer'
-            : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer';
-          b.className = mode === 'team'
-            ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer'
-            : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer';
-        }
+        if (!a || !b) return;
+        const on = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer';
+        const off = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer';
+        a.className = mode === 'solo' ? on : off;
+        b.className = mode === 'team' ? on : off;
+      }
+
+      function setMode(kind) {
+        clearTimer();
+        G1 = null;
+        paused = false;
+        mode = kind === 'team' ? 'team' : 'solo';   // cualquier otro valor (p. ej. el antiguo «3 PC») → 1 vs 1
+        handoffFor = 'yo';
+        paintModeButtons();
         renderSim();
       }
 
       function start(seed) {
-        seedRand(seed === undefined ? 20241127 : seed);
-        S = {
-          cards: buildDeck(),
-          players: makePlayers(mode),
-          table: [],
-          deck: [],
-          turn: 0,
-          phase: 1,
-          repacks: 1,
-          finished: false,
-          log: [],
-          timeline: [],
-          initialSnapshot: null
-        };
+        clearTimer();
+        const s = seed === undefined ? (Date.now() % 1000000000) : seed;
+        G1 = G.create({
+          mode: modeId(), seed: s, partner: mode === 'team' ? 'human' : 'ai',
+          level: 'medium', undo: true
+        });
         paused = false;
-        undoStack = [];
         handoffFor = 'yo';
-        S.deck = S.cards.filter(c => c.location === LOC.DECK).map(c => c.uid);
-        shuffle(S.deck);
-        deal(RULES.firstDealCards);
-        addLog('Partida iniciada (' + (mode === 'team' ? 'YO + COMPA vs 2 PC' : 'YO vs 3 PC') + '). Reparto 1: ' + RULES.firstDealCards + ' cartas por jugador.');
-        S.initialSnapshot = snapshotState();
         renderSim();
-        emitChange(null);
         scheduleAI();
         return validate();
       }
 
       function togglePause() {
-        if (!S) return;
+        if (!G1) return;
         paused = !paused;
-        addLog(paused ? 'Partida pausada.' : 'Partida reanudada.');
+        clearTimer();
         renderSim();
         scheduleAI();
       }
 
       function reset() {
-        S = null;
-        paused = false;
-        undoStack = [];
-        handoffFor = 'yo';
-        seedRand(20241127);
+        clearTimer();
+        G1 = null; paused = false; handoffFor = 'yo';
         renderSim();
-        emitChange(null);
       }
 
       function undo() {
-        if (!undoStack.length) return false;
-        const item = undoStack.pop();
-        S = item.snap.S;
-        rngState = item.snap.rngState;
-        mode = item.snap.mode;
-        paused = item.snap.paused;
-        addLog('Deshecho: ' + item.label);
-        S.initialSnapshot = snapshotState();
+        if (!G1) return false;
+        const ok = G1.undo();
+        if (ok) { const p = cur(); handoffFor = p && p.human ? p.id : 'yo'; }
         renderSim();
-        emitChange(null);
+        scheduleAI();
+        return ok;
+      }
+
+      /** Juega una carta del jugador humano en turno. Sin captureId elige la mejor captura. */
+      function playCard(uid, captureId, ladder) {
+        if (!G1 || paused) return false;
+        const p = cur();
+        if (!p || !p.human || handoffFor !== p.id) return false;
+        let cap = captureId === undefined ? null : captureId;
+        let lad = ladder | 0;
+        if (captureId === undefined) {
+          const opts = G1.options(uid) || [];
+          const withScore = opts.map(o => {
+            const plan = G1.preview({ uid: uid, captureId: o.id, ladder: o.ladder.length });
+            return { o: o, n: plan.ok ? plan.capturedUids.length : 0, pts: plan.ok ? plan.points.pts : 0 };
+          }).sort((a, b) => b.pts - a.pts || b.n - a.n);
+          if (withScore.length) { cap = withScore[0].o.id; lad = withScore[0].o.ladder.length; }
+        }
+        const r = G1.play({ uid: uid, captureId: cap, ladder: lad });
+        if (!r.ok) return false;
+        if (mode === 'team') handoffFor = '';   // el siguiente humano debe confirmar antes de ver su mano
+        renderSim();
         scheduleAI();
         return true;
       }
 
-      function playCard(uid) {
-        if (!S || paused || S.finished) return false;
-        const p = currentPlayer();
-        if (!p || !p.human) return false;
-        if (handoffFor !== p.id) return false;
-        return performPlay(p, uid);
-      }
-
       function revealHand() {
-        if (!S || paused || S.finished) return false;
-        const p = currentPlayer();
+        if (!G1) return false;
+        const p = cur();
         if (!p || !p.human) return false;
         handoffFor = p.id;
         renderSim();
         return true;
       }
 
+      /** Sincroniza el contador con lo que «YO» puede observar (mano, mesa y capturas vistas). */
       function syncCounter() {
-        if (!S) return false;
-        const view = buildView('yo');
+        if (!G1) return false;
+        const view = G1.buildView('yo');
         const counts = {};
-        RANKS.forEach(r => { counts[r] = { seen: 0, inHand: 0 }; });
+        RU.RANKS.forEach(r => { counts[r] = { seen: 0, inHand: 0 }; });
         view.hand.forEach(c => { counts[c.rank].inHand++; });
         view.table.forEach(c => { counts[c.rank].seen++; });
         view.captured.forEach(c => { counts[c.rank].seen++; });
-        RANKS.forEach(r => {
+        RU.RANKS.forEach(r => {
           const c = state.counts[r];
           if (!c) return;
           c.inHand = Math.min(4, counts[r].inHand);
@@ -1240,41 +803,23 @@
         return true;
       }
 
-      function setAiDelay(ms) {
-        aiDelay = Math.max(0, Number(ms) || 0);
-        return aiDelay;
-      }
+      function setAiDelay(ms) { aiDelay = Math.max(0, Number(ms) || 0); return aiDelay; }
+      function aiTurn() { if (!G1) return false; const r = G1.aiMove(); renderSim(); return !!(r && r.ok); }
+      function runAllAI(max) { if (!G1) return 0; const n = G1.runAI(max || 30); renderSim(); return n; }
 
-      function runAllAI(max) {
-        let n = 0;
-        const limit = max || 30;
-        while (n < limit && S && !paused && !S.finished && !currentPlayer().human) {
-          if (!aiTurn()) break;
-          n++;
-        }
-        return n;
+      /** Compatibilidad: capturas posibles de una carta contra una mesa [{uid, rank}]. */
+      function detectCaptures(rank, table) {
+        return RU.findCaptureOptions(rank, table || [], {}).map(o => ({ type: o.type, uids: o.uids.slice(), size: o.uids.length, id: o.id }));
       }
 
       window.Sim40 = {
-        RULES,
-        LOC,
-        start,
-        reset,
-        setMode,
-        togglePause,
-        setAiDelay,
-        undo,
-        playCard,
-        revealHand,
-        syncCounter,
-        aiTurn,
-        runAllAI,
-        validate,
-        buildView,
-        detectCaptures,
-        currentPlayer: () => currentPlayer(),
-        getState: () => S,
-        getTimeline: () => S ? S.timeline.slice() : [],
+        RULES, LOC, start, reset, setMode, togglePause, setAiDelay, undo, playCard, revealHand,
+        syncCounter, aiTurn, runAllAI, validate, detectCaptures,
+        buildView: id => (G1 ? G1.buildView(id || 'yo') : null),
+        currentPlayer: () => cur(),
+        getState: () => (G1 ? G1.getState() : null),
+        getGame: () => G1,
+        getTimeline: () => (G1 ? G1.getState().timeline.slice() : []),
         getHandoffFor: () => handoffFor
       };
 
@@ -1282,4 +827,3 @@
         window.addEventListener('load', renderSim);
       }
     })();
-  

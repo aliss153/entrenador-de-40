@@ -286,11 +286,11 @@
             Simulador local
           </span>
           <h2 class="text-base sm:text-lg font-bold text-white mt-1">Partida contra PC</h2>
-          <p class="text-[11px] text-gray-400">Reglas confirmadas + configuración provisional explícita para los puntos pendientes.</p>
+          <p class="text-[11px] text-gray-400">Mini-simulador con las reglas confirmadas. Para elegir capturas y escalera usa el <a class="underline text-emerald-300" href="./entrenador_40_ecuatoriano.html">Entrenador completo</a>.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button id="simModeSoloBtn" onclick="Sim40.setMode('solo')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer">YO vs 3 PC</button>
-          <button id="simModeTeamBtn" onclick="Sim40.setMode('team')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer">YO + COMPA vs 2 PC</button>
+          <button id="simModeSoloBtn" onclick="Sim40.setMode('solo')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow cursor-pointer">1 vs 1</button>
+          <button id="simModeTeamBtn" onclick="Sim40.setMode('team')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-emerald-800/60 text-gray-400 hover:text-white cursor-pointer">2 vs 2 (YO + COMPA)</button>
           <button onclick="Sim40.start()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 hover:bg-emerald-600/50 cursor-pointer">▶ Iniciar</button>
           <button onclick="Sim40.togglePause()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600/20 text-amber-300 border border-amber-500/40 hover:bg-amber-600/30 cursor-pointer">⏸ Pausa</button>
           <button onclick="Sim40.undo()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 cursor-pointer">↶ Deshacer</button>
@@ -301,7 +301,7 @@
 
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
         <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Estado</span><div id="simStatus" class="font-bold text-white">Sin iniciar</div></div>
-        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Modo</span><div id="simMode" class="font-bold text-white">YO vs 3 PC</div></div>
+        <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Modo</span><div id="simMode" class="font-bold text-white">YO vs RIVAL</div></div>
         <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Fase / reparto</span><div id="simPhase" class="font-bold text-white">—</div></div>
         <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Turno</span><div id="simTurn" class="font-bold text-white">—</div></div>
         <div class="bg-[#05120e]/70 border border-emerald-900/50 rounded-lg p-2"><span class="text-gray-500">Mazo</span><div id="simDeck" class="font-bold text-white">—</div></div>
@@ -328,12 +328,16 @@
       </div>
 
       <div class="bg-[#05120e]/60 border border-amber-900/40 rounded-xl p-3 text-[11px] text-gray-400 leading-relaxed">
-        <strong class="text-amber-300">Configuración provisional (no regla oficial):</strong>
+        <strong class="text-amber-300">Reglas del simulador:</strong>
         <span id="simRulesNote"></span>
       </div>
     </section>
   </main>
 
+  <script src="./prob40.js"></script>
+  <script src="./rules40.js"></script>
+  <script src="./game40.js"></script>
+  <script src="./ai40.js"></script>
   <script src="./sim40-core.js"></script>
 </body>
 </html>
