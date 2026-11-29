@@ -23,7 +23,7 @@ Opcional para servir la carpeta: `python -m http.server 8765` (ver `.claude/laun
 
 ## Cómo se aprende aquí
 
-El propósito no es simular partidas: es enseñarte a pensar como una buena jugadora de 40. **El turno humano nunca se ejecuta solo**: no hay temporizador ni autojugada. Piensas sin límite de tiempo y nada ocurre hasta que pulsas «Confirmar jugada». La IA espera tu clic en «Avanzar» (ritmo **pausado**, por defecto) o avanza al ritmo elegido (lento, normal, rápido), pero jamás mientras decides; el ritmo no cambia ni las reglas ni tus turnos.
+El propósito no es simular partidas: es enseñarte a pensar como una buena jugadora o jugador de 40. **El turno humano nunca se ejecuta solo**: no hay temporizador ni autojugada. Piensas sin límite de tiempo y nada ocurre hasta que pulsas «Confirmar jugada». La IA espera tu clic en «Avanzar» (ritmo **pausado**, por defecto) o avanza al ritmo elegido (lento, normal, rápido), pero jamás mientras decides; el ritmo no cambia ni las reglas ni tus turnos.
 
 **Tres experiencias** (selector «Partida»):
 
